@@ -1,0 +1,3 @@
+name,start,lower,upper,true
+k_ref,0.1,0,100,0.05
+Ea,30000,0,500000,52000

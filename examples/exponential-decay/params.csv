@@ -1,0 +1,4 @@
+name,start,lower,upper,true
+A,1,0,100,4
+k,1,0,50,0.5
+B,0,-100,100,1

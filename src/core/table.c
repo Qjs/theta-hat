@@ -20,6 +20,11 @@ int pe_table_column(const PeTable *t, const char *name) {
     return -1;
 }
 
+void pe_table_where(const PeTable *t, int row, char *out, size_t cap) {
+    if (t->row_file[row] >= 0) snprintf(out, cap, "%.60s line %d", t->files[t->row_file[row]], t->row_line[row]);
+    else snprintf(out, cap, "Row %d", row + 1);
+}
+
 /* Offset of a copy of s, or -1 without memory. */
 static int intern(PeTable *t, const char *s) {
     const size_t n = strlen(s) + 1;

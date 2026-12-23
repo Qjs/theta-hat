@@ -18,5 +18,7 @@ int main(void) {
     suite_fit();
     suite_nist();
     suite_stats();
+    suite_session();
+    suite_examples();
     return UNITY_END();
 }

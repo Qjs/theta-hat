@@ -32,6 +32,8 @@ int pe_table_add_row(PeTable *t); /* index of the new row, or -1 when full */
 bool pe_table_add_column(PeTable *t, const char *name);
 void pe_table_free(PeTable *t);
 
+/* "data.csv line 4" or "Row 4", for messages. */
+void pe_table_where(const PeTable *t, int row, char *out, size_t cap);
 int pe_table_column(const PeTable *t, const char *name); /* -1 when absent */
 static inline const PeCell *pe_table_cell(const PeTable *t, int row, int col) { return &t->cells[row * t->ncol + col]; }
 static inline const char *pe_table_text(const PeTable *t, int row, int col) { return t->pool + pe_table_cell(t, row, col)->text; }

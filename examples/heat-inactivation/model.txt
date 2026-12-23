@@ -1,0 +1,7 @@
+# Heat inactivation at several temperatures (synthetic data)
+# D is the time for a tenfold reduction, z the warming that cuts D tenfold
+log_count = log_N0 - time/D
+D = D_ref*10^((temp_ref - temp)/z)
+fixed temp_ref = 60
+per_run log_N0
+objective least_squares

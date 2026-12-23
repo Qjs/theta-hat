@@ -1,0 +1,5 @@
+# Michaelis-Menten rate with an inhibitor (synthetic data)
+# Two inputs: substrate and inhibitor concentration
+rate = Vmax*substrate/(Km_app + substrate)
+Km_app = Km*(1 + inhibitor/Ki)
+objective least_squares

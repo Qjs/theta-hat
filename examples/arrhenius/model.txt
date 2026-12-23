@@ -1,0 +1,6 @@
+# Arrhenius temperature dependence, weighted (synthetic data)
+# temp in kelvin, Ea in J/mol
+k_obs = k_ref*exp(-Ea/gas*(1/temp - 1/temp_ref))
+fixed gas = 8.314462618
+fixed temp_ref = 330
+objective least_squares weights w

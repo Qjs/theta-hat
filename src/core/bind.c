@@ -16,10 +16,8 @@ void pe_dataset_free(PeDataset *s) {
 }
 
 static void cell_error(PeDiags *d, const PeTable *t, int row, int col, const char *help, const char *what) {
-    char where[180];
-    if (t->row_file[row] >= 0)
-        snprintf(where, sizeof where, "%.60s line %d", t->files[t->row_file[row]], t->row_line[row]);
-    else snprintf(where, sizeof where, "Row %d", row + 1);
+    char where[80];
+    pe_table_where(t, row, where, sizeof where);
     pe_diag_add(d, row + 1, col + 1, 0, "%s, column %s%s", where, t->names[col], what);
     pe_diag_help(d, help);
 }

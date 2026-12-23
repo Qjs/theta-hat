@@ -1,0 +1,4 @@
+name,start,lower,upper,true
+Vmax,5,0,1000,10
+Km,1,0,1000,2.5
+Ki,1,0.001,1000,1.2

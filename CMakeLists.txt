@@ -59,6 +59,36 @@ target_include_directories(pe_sym SYSTEM PRIVATE external/symengine ${PE_SYMENGI
 target_link_libraries(pe_sym PUBLIC pe_core PRIVATE symengine)
 pe_set_warnings(pe_sym)
 
+# ---- session: application state without a window ---------------------------
+set(PE_EXAMPLES exponential-decay michaelis-menten arrhenius heat-inactivation)
+set(example_dir ${CMAKE_CURRENT_BINARY_DIR}/examples)
+set(example_sources ${example_dir}/examples.c)
+set(example_externs "")
+set(example_rows "")
+foreach(name ${PE_EXAMPLES})
+    string(MAKE_C_IDENTIFIER "pe_example_${name}" id)
+    foreach(part model.txt data.csv params.csv)
+        get_filename_component(short ${part} NAME_WE)
+        pe_embed_file(${CMAKE_CURRENT_SOURCE_DIR}/examples/${name}/${part} ${id}_${short} ${example_dir}/${id}_${short}.c)
+        list(APPEND example_sources ${example_dir}/${id}_${short}.c)
+        string(APPEND example_externs "extern const unsigned char ${id}_${short}[];\nextern const unsigned int ${id}_${short}_size;\n")
+    endforeach()
+    string(APPEND example_rows "    {\"${name}.csv\", ${id}_model, ${id}_data, ${id}_params, &${id}_model_size, &${id}_data_size, &${id}_params_size},\n")
+endforeach()
+list(LENGTH PE_EXAMPLES example_count)
+file(CONFIGURE OUTPUT ${example_dir}/examples.c @ONLY CONTENT
+"/* Generated from examples/ */
+#include \"examples.h\"
+@example_externs@const PeExample pe_examples[] = {
+@example_rows@};
+const int pe_examples_count = @example_count@;
+")
+
+add_library(pe_session STATIC src/session.c ${example_sources})
+set_target_properties(pe_session PROPERTIES C_STANDARD 99)
+target_link_libraries(pe_session PUBLIC pe_core PRIVATE pe_sym)
+pe_set_warnings(pe_session)
+
 include(CTest)
 if(BUILD_TESTING)
     add_subdirectory(external/Unity EXCLUDE_FROM_ALL SYSTEM)

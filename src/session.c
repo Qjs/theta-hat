@@ -1,0 +1,589 @@
+#include "session.h"
+#include "examples.h"
+#include "sym/sym.h"
+
+#include <math.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+struct PeSession {
+    char *text;
+    PeProgram prog;
+    PeModel model;
+    PeTape tape;
+    char **deriv;
+    bool compiled; /* model, tape and deriv are valid */
+    PeTable table;
+    PeDataset data;
+    bool bound; /* data belongs to this model and table */
+    PeDiags errors, hints, data_errors, warnings;
+
+    PeParamRow rows[PE_MAX_PARAMS];
+    int nrow;
+    PeParamRow *kept; /* values of every name that ever had one */
+    int nkept, cap_kept;
+
+    PeFit *fit; /* only while running */
+    bool started;
+    PeFitStatus status;
+    int iterations;
+    double sse, level;
+    double *params, *lo, *hi; /* one block of 3 x nfree, NULL without a result */
+    PeStats stats;
+    bool has_stats;
+    char note[320], why[160];
+};
+
+/* ---- growing text ------------------------------------------------------------ */
+
+typedef struct {
+    char *s;
+    size_t n, cap;
+    bool failed;
+} Text;
+
+static void put(Text *t, const char *fmt, ...) {
+    for (int attempt = 0; attempt < 2 && !t->failed; attempt++) {
+        va_list args;
+        va_start(args, fmt);
+        const int need = vsnprintf(t->s ? t->s + t->n : NULL, t->cap - t->n, fmt, args);
+        va_end(args);
+        if (need >= 0 && t->n + (size_t)need < t->cap) {
+            t->n += (size_t)need;
+            return;
+        }
+        const size_t cap = (t->cap + (size_t)(need < 0 ? 0 : need) + 64) * 2;
+        char *s = need < 0 ? NULL : realloc(t->s, cap);
+        if (!s) {
+            t->failed = true;
+            return;
+        }
+        t->s = s;
+        t->cap = cap;
+    }
+}
+
+static void put_field(Text *t, const char *s) {
+    if (!strpbrk(s, ",;\t\"\n")) {
+        put(t, "%s", s);
+        return;
+    }
+    put(t, "\"");
+    for (; *s; s++) put(t, *s == '"' ? "\"\"" : "%c", *s);
+    put(t, "\"");
+}
+
+static char *finish_text(Text *t) {
+    if (!t->failed) return t->s;
+    free(t->s);
+    return NULL;
+}
+
+/* ---- parameters by name ------------------------------------------------------- */
+
+static PeParamRow *find_kept(PeSession *s, const char *name) {
+    for (int i = 0; i < s->nkept; i++)
+        if (!strcmp(s->kept[i].name, name)) return &s->kept[i];
+    return NULL;
+}
+
+static bool is_set(const PeParamRow *r) { return !isnan(r->start) || isfinite(r->lo) || isfinite(r->hi); }
+
+static void keep_rows(PeSession *s) {
+    for (int i = 0; i < s->nrow; i++) {
+        const PeParamRow *r = &s->rows[i];
+        PeParamRow *k = find_kept(s, r->name);
+        if (!k && !is_set(r)) continue;
+        if (!k) {
+            if (s->nkept == s->cap_kept) {
+                const int cap = s->cap_kept ? s->cap_kept * 2 : 32;
+                PeParamRow *bigger = realloc(s->kept, (size_t)cap * sizeof *bigger);
+                if (!bigger) return; /* values are still in the rows on screen */
+                s->kept = bigger;
+                s->cap_kept = cap;
+            }
+            k = &s->kept[s->nkept++];
+        }
+        *k = *r;
+    }
+}
+
+static void make_rows(PeSession *s) {
+    keep_rows(s);
+    s->nrow = s->model.nparam;
+    for (int i = 0; i < s->nrow; i++) {
+        const PeSymbol *y = &s->model.sym[s->model.param_sym[i]];
+        PeParamRow *r = &s->rows[i];
+        const PeParamRow *k = find_kept(s, y->name);
+        if (k) *r = *k;
+        else *r = (PeParamRow){.start = NAN, .lo = -INFINITY, .hi = INFINITY};
+        strcpy(r->name, y->name);
+        r->per_run = y->role == PE_PARAM_RUN;
+    }
+}
+
+/* ---- keeping everything in step ------------------------------------------------- */
+
+static PeProblem problem(const PeSession *s) { return (PeProblem){&s->model, &s->tape, &s->data}; }
+
+static void drop_result(PeSession *s) {
+    free(s->params);
+    s->params = s->lo = s->hi = NULL;
+    if (s->has_stats) pe_stats_free(&s->stats);
+    s->has_stats = false;
+    pe_diag_clear(&s->warnings);
+    s->note[0] = 0;
+}
+
+/* The model, data or bounds changed: nothing computed before still holds. */
+static void invalidate(PeSession *s) {
+    drop_result(s);
+    if (s->fit) {
+        pe_fit_free(s->fit);
+        s->fit = NULL;
+        s->status = PE_FIT_CANCELLED;
+        snprintf(s->note, sizeof s->note, "The fit was cancelled because something it depends on changed.");
+    } else {
+        s->started = false;
+    }
+}
+
+static void check_ready(PeSession *s) {
+    s->why[0] = 0;
+    if (!s->compiled) {
+        const char *t = s->text ? s->text : "";
+        while (*t == ' ' || *t == '\t' || *t == '\n' || *t == '\r') t++;
+        snprintf(s->why, sizeof s->why, "%s", *t ? "Correct the model first." : "Write a model first.");
+        return;
+    }
+    if (!s->table.nrow) {
+        snprintf(s->why, sizeof s->why, "Load some data first.");
+        return;
+    }
+    if (!s->bound) {
+        snprintf(s->why, sizeof s->why, "Correct the data first.");
+        return;
+    }
+    for (int i = 0; i < s->nrow; i++)
+        if (!isfinite(s->rows[i].start)) {
+            snprintf(s->why, sizeof s->why, "Give %s a start value.", s->rows[i].name);
+            return;
+        }
+}
+
+static void rebind(PeSession *s) {
+    pe_dataset_free(&s->data);
+    pe_diag_clear(&s->data_errors);
+    s->bound = s->compiled && s->table.nrow && pe_bind(&s->model, &s->table, &s->data, &s->data_errors);
+    check_ready(s);
+}
+
+static void unload_model(PeSession *s) {
+    if (s->deriv) pe_sym_free_text(s->deriv, s->model.neq * s->model.nparam);
+    s->deriv = NULL;
+    pe_dataset_free(&s->data);
+    pe_tape_free(&s->tape);
+    pe_model_free(&s->model);
+    pe_program_free(&s->prog);
+    memset(&s->tape, 0, sizeof s->tape);
+    memset(&s->prog, 0, sizeof s->prog);
+    s->compiled = s->bound = false;
+}
+
+static void rebuild(PeSession *s) {
+    invalidate(s);
+    unload_model(s);
+    pe_diag_clear(&s->errors);
+    pe_diag_clear(&s->hints);
+    const char *cols[PE_MAX_COLUMNS];
+    for (int i = 0; i < s->table.ncol; i++) cols[i] = s->table.names[i];
+    const char *text = s->text ? s->text : "";
+    s->compiled = pe_parse(text, strlen(text), &s->prog, &s->errors) &&
+                  pe_model_build(&s->prog, cols, s->table.ncol, &s->model, &s->errors, &s->hints) &&
+                  pe_sym_compile(&s->model, &s->tape, &s->deriv, &s->errors);
+    if (s->compiled) make_rows(s);
+    rebind(s);
+}
+
+PeSession *pe_session_new(void) {
+    PeSession *s = calloc(1, sizeof *s);
+    if (!s) return NULL;
+    s->level = 0.95;
+    rebuild(s);
+    return s;
+}
+
+void pe_session_free(PeSession *s) {
+    if (!s) return;
+    invalidate(s);
+    unload_model(s);
+    pe_table_free(&s->table);
+    free(s->kept);
+    free(s->text);
+    free(s);
+}
+
+void pe_session_set_text(PeSession *s, const char *text) {
+    if (s->text && !strcmp(s->text, text)) return;
+    char *copy = malloc(strlen(text) + 1);
+    if (!copy) {
+        pe_diag_add(&s->errors, 0, 0, 0, "There is not enough memory for this model.");
+        return;
+    }
+    strcpy(copy, text);
+    free(s->text);
+    s->text = copy;
+    rebuild(s);
+}
+
+const char *pe_session_text(const PeSession *s) { return s->text ? s->text : ""; }
+
+/* ---- data ------------------------------------------------------------------------- */
+
+bool pe_session_import(PeSession *s, const PeRawTable *files, const char *const *names, int n, const PeImportOptions *o,
+                       PeDiags *d) {
+    if (!pe_table_import(&s->table, files, names, n, o, d)) return false;
+    rebuild(s);
+    return true;
+}
+
+void pe_session_clear_table(PeSession *s) {
+    pe_table_free(&s->table);
+    rebuild(s);
+}
+
+bool pe_session_edit_cell(PeSession *s, int row, int col, const char *text) {
+    if (row < 0 || row >= s->table.nrow || col < 0 || col >= s->table.ncol) return false;
+    if (!strcmp(pe_table_text(&s->table, row, col), text)) return true;
+    if (!pe_table_set_cell(&s->table, row, col, text)) return false;
+    invalidate(s);
+    rebind(s);
+    return true;
+}
+
+int pe_session_add_row(PeSession *s) {
+    const int row = pe_table_add_row(&s->table);
+    if (row < 0) return -1;
+    invalidate(s);
+    rebind(s);
+    return row;
+}
+
+bool pe_session_add_column(PeSession *s, const char *name) {
+    if (!pe_table_add_column(&s->table, name)) return false;
+    rebuild(s);
+    return true;
+}
+
+/* ---- parameters --------------------------------------------------------------------- */
+
+int pe_session_nparam(const PeSession *s) { return s->nrow; }
+PeParamRow *pe_session_param(PeSession *s, int i) { return i >= 0 && i < s->nrow ? &s->rows[i] : NULL; }
+
+void pe_session_params_changed(PeSession *s, bool bounds_changed) {
+    if (bounds_changed) invalidate(s);
+    check_ready(s);
+}
+
+/* ---- fitting -------------------------------------------------------------------------- */
+
+static void build_stats(PeSession *s) {
+    const PeProblem p = problem(s);
+    if (s->has_stats) pe_stats_free(&s->stats);
+    pe_diag_clear(&s->warnings);
+    s->has_stats = pe_stats_build(&p, s->params, s->lo, s->hi, s->sse, s->level, &s->stats, &s->warnings);
+}
+
+void pe_session_set_level(PeSession *s, double level) {
+    if (!(level > 0 && level < 1) || level == s->level) return;
+    s->level = level;
+    if (s->has_stats) build_stats(s);
+}
+
+bool pe_session_can_fit(const PeSession *s, const char **why_not) {
+    if (why_not) *why_not = s->fit ? "A fit is running." : s->why;
+    return !s->fit && !s->why[0];
+}
+
+/* Compare the compiled model with the user's own expressions at every row. */
+static bool crosscheck(PeSession *s, const double *values) {
+    const PeProblem p = problem(s);
+    double in[PE_MAX_INPUTS + PE_MAX_PARAMS];
+    const int ni = s->model.ninput;
+    int index[PE_MAX_PARAMS], last_run = -1;
+    for (int r = 0; r < s->data.nrow; r++) {
+        memcpy(in, s->data.in + r * ni, (size_t)ni * sizeof *in);
+        if (s->data.row_run[r] != last_run) {
+            last_run = s->data.row_run[r];
+            for (int k = 0; k < s->model.nparam; k++) index[k] = pe_problem_free_index(&p, k, last_run);
+        }
+        for (int k = 0; k < s->model.nparam; k++) in[ni + k] = values[index[k]];
+        int eq = 0;
+        if (pe_sym_crosscheck(&s->model, &s->tape, in, &eq)) continue;
+        char where[80];
+        pe_table_where(&s->table, r, where, sizeof where);
+        snprintf(s->note, sizeof s->note,
+                 "Internal check failed: the simplified form of %s disagrees with your equation at %s. No result is shown.",
+                 s->model.sym[s->model.eq_sym[eq]].name, where);
+        return false;
+    }
+    return true;
+}
+
+bool pe_session_fit(PeSession *s, const PeFitOptions *o) {
+    if (!pe_session_can_fit(s, NULL)) return false;
+    drop_result(s);
+    s->started = false;
+    const PeProblem p = problem(s);
+    const int n = pe_problem_nfree(&p);
+    double *v = malloc((size_t)(3 * n + 1) * sizeof *v);
+    if (!v) {
+        snprintf(s->note, sizeof s->note, "There is not enough memory for this fit.");
+        return false;
+    }
+    for (int i = 0; i < n; i++) {
+        const PeParamRow *r = &s->rows[pe_problem_slot(&p, i, NULL)];
+        v[i] = r->start;
+        v[n + i] = r->lo;
+        v[2 * n + i] = r->hi;
+    }
+    PeDiags d;
+    pe_diag_clear(&d);
+    s->fit = pe_fit_begin(&p, v, v + n, v + 2 * n, o, &d);
+    if (!s->fit) snprintf(s->note, sizeof s->note, "%s", d.items[0].msg);
+    if (s->fit && !crosscheck(s, v)) {
+        pe_fit_free(s->fit);
+        s->fit = NULL;
+    }
+    free(v);
+    if (!s->fit) return false;
+    s->started = true;
+    s->status = PE_FIT_RUNNING;
+    s->iterations = 0;
+    s->sse = NAN;
+    return true;
+}
+
+static void take_result(PeSession *s) {
+    const PeProblem p = problem(s);
+    const int n = pe_problem_nfree(&p);
+    const int bad = pe_fit_bad_obs(s->fit), steps = s->iterations;
+    if (s->status == PE_FIT_DOMAIN) {
+        char where[80] = "one row";
+        if (bad >= 0) pe_table_where(&s->table, s->data.obs_row[bad], where, sizeof where);
+        const char *name = bad >= 0 ? s->model.sym[s->model.eq_sym[s->data.obs_eq[bad]]].name : "the model";
+        snprintf(s->note, sizeof s->note,
+                 "With these start values, %s or its slope has no finite value at %s. Change the start values, then fit again.",
+                 name, where);
+    } else {
+        s->params = malloc((size_t)n * 3 * sizeof *s->params);
+        if (s->params) {
+            s->lo = s->params + n;
+            s->hi = s->lo + n;
+            memcpy(s->params, pe_fit_params(s->fit), (size_t)n * sizeof *s->params);
+            for (int i = 0; i < n; i++) {
+                const PeParamRow *r = &s->rows[pe_problem_slot(&p, i, NULL)];
+                s->lo[i] = r->lo;
+                s->hi[i] = r->hi;
+            }
+        }
+    }
+    pe_fit_free(s->fit);
+    s->fit = NULL;
+    if (s->status == PE_FIT_DOMAIN) return;
+    if (!s->params) {
+        snprintf(s->note, sizeof s->note, "There is not enough memory to keep the result.");
+        return;
+    }
+    if (!crosscheck(s, s->params)) {
+        free(s->params);
+        s->params = s->lo = s->hi = NULL;
+        return;
+    }
+    if (s->status == PE_FIT_CONVERGED)
+        snprintf(s->note, sizeof s->note, "Converged after %d step%s.", steps, steps == 1 ? "" : "s");
+    else if (s->status == PE_FIT_RANK_DEFICIENT)
+        snprintf(s->note, sizeof s->note, "The fit settled after %d steps, but the data cannot determine every parameter.", steps);
+    else if (s->status == PE_FIT_MAX_ITER)
+        snprintf(s->note, sizeof s->note,
+                 "Stopped after %d steps without settling. The values shown are only the best so far. Try other start values.", steps);
+    else
+        snprintf(s->note, sizeof s->note,
+                 "Stopped after %d steps: no step improved the fit, yet it has not settled. Do not rely on these values. Try other "
+                 "start values.",
+                 steps);
+    if (s->status == PE_FIT_CONVERGED || s->status == PE_FIT_RANK_DEFICIENT) build_stats(s);
+}
+
+void pe_session_tick(PeSession *s, double budget_ms) {
+    if (!s->fit) return;
+    const clock_t begin = clock();
+    do {
+        s->status = pe_fit_step(s->fit, 1);
+    } while (s->status == PE_FIT_RUNNING && (double)(clock() - begin) * 1000 / CLOCKS_PER_SEC < budget_ms);
+    s->iterations = pe_fit_iterations(s->fit);
+    s->sse = pe_fit_sse(s->fit);
+    if (s->status != PE_FIT_RUNNING) take_result(s);
+}
+
+void pe_session_cancel(PeSession *s) {
+    if (!s->fit) return;
+    pe_fit_free(s->fit);
+    s->fit = NULL;
+    s->status = PE_FIT_CANCELLED;
+    snprintf(s->note, sizeof s->note, "Cancelled.");
+}
+
+void pe_session_view(const PeSession *s, PeView *v) {
+    memset(v, 0, sizeof *v);
+    v->model = s->compiled ? &s->model : NULL;
+    v->tape = s->compiled ? &s->tape : NULL;
+    v->deriv_text = s->compiled ? s->deriv : NULL;
+    v->table = &s->table;
+    v->data = s->bound ? &s->data : NULL;
+    v->errors = &s->errors;
+    v->hints = &s->hints;
+    v->data_errors = &s->data_errors;
+    v->warnings = &s->warnings;
+    v->started = s->started;
+    v->fit_status = s->status;
+    v->note = s->note;
+    v->iterations = s->iterations;
+    v->sse = s->sse;
+    v->level = s->level;
+    v->params = s->params;
+    v->stats = s->has_stats ? &s->stats : NULL;
+}
+
+void pe_session_break_tape(PeSession *s) {
+    if (s->tape.nout) s->tape.out[0] = s->tape.out[0] ? s->tape.out[0] - 1 : 1;
+}
+
+/* ---- examples --------------------------------------------------------------------------- */
+
+int pe_example_count(void) { return pe_examples_count; }
+
+/* The first line of its model, without the comment mark. */
+const char *pe_example_title(int i) {
+    static char title[120];
+    title[0] = 0;
+    if (i < 0 || i >= pe_examples_count) return title;
+    const char *s = (const char *)pe_examples[i].model;
+    while (*s == '#' || *s == ' ') s++;
+    snprintf(title, sizeof title, "%.*s", (int)strcspn(s, "\r\n"), s);
+    return title;
+}
+
+bool pe_session_load_example(PeSession *s, int i) {
+    if (i < 0 || i >= pe_examples_count) return false;
+    const PeExample *e = &pe_examples[i];
+    const PeCsvOptions o = {0, false, false};
+    const PeImportOptions replace = {false};
+    PeRawTable data, params;
+    PeDiags d;
+    pe_diag_clear(&d);
+    bool ok = pe_csv_read(e->data, *e->data_size, e->file, &o, &data, &d);
+    if (!ok) return false;
+    ok = pe_csv_read(e->params, *e->params_size, "params.csv", &o, &params, &d);
+    if (ok) {
+        s->nrow = s->nkept = 0; /* start afresh: another model's values may share a name */
+        ok = pe_session_import(s, &data, &e->file, 1, &replace, &d);
+        pe_session_set_text(s, (const char *)e->model);
+        for (int r = 0; r < params.nrow && ok; r++) {
+            const PeCell *c = &params.cells[r * params.ncol]; /* name, start, lower, upper */
+            for (int k = 0; k < s->nrow; k++) {
+                if (strcmp(s->rows[k].name, params.pool + c[0].text) != 0) continue;
+                s->rows[k].start = c[1].num;
+                if (c[2].kind == PE_CELL_NUM) s->rows[k].lo = c[2].num;
+                if (c[3].kind == PE_CELL_NUM) s->rows[k].hi = c[3].num;
+            }
+        }
+        pe_session_params_changed(s, true);
+        pe_raw_free(&params);
+    }
+    pe_raw_free(&data);
+    return ok;
+}
+
+/* ---- files to save ------------------------------------------------------------------------ */
+
+static const char *status_word(PeFitStatus st) {
+    switch (st) {
+    case PE_FIT_CONVERGED: return "converged";
+    case PE_FIT_RANK_DEFICIENT: return "not determined by the data";
+    default: return "not converged";
+    }
+}
+
+char *pe_session_results_csv(const PeSession *s) {
+    if (!s->params) return NULL;
+    const PeProblem p = problem(s);
+    Text t = {0};
+    put(&t, "parameter,run,estimate,standard_error,lower,upper,status,level\n");
+    for (int i = 0; i < pe_problem_nfree(&p); i++) {
+        int run = -1;
+        const int slot = pe_problem_slot(&p, i, &run);
+        put(&t, "%s,", s->rows[slot].name);
+        if (run >= 0) put_field(&t, s->data.run_names[run]);
+        put(&t, ",%.10g,", s->params[i]);
+        if (s->has_stats && s->stats.intervals_ok)
+            put(&t, "%.10g,%.10g,%.10g,", s->stats.se[i], s->stats.lo[i], s->stats.hi[i]);
+        else put(&t, ",,,");
+        put(&t, "%s,%.10g\n", status_word(s->status), s->level);
+    }
+    return finish_text(&t);
+}
+
+/* Is this equation used by another one? */
+static bool feeds_another(const PeModel *m, const PeSymbol *e) {
+    const PeProgram *p = m->prog;
+    for (int i = 0; i < p->nst; i++) {
+        if (p->st[i].kind != PE_ST_EQUATION) continue;
+        for (int n = pe_subtree_first(p, p->st[i].node); n <= p->st[i].node; n++)
+            if (p->nodes[n].op == PE_NAME && !strcmp(p->names[p->nodes[n].name], e->name)) return true;
+    }
+    return false;
+}
+
+char *pe_session_template_csv(const PeSession *s) {
+    const PeModel *m = &s->model;
+    const char *names[PE_MAX_INPUTS + PE_MAX_PARAMS + PE_MAX_EQUATIONS + 2];
+    int n = 0;
+    bool runs = false;
+    if (s->compiled) {
+        for (int i = 0; i < m->nsym; i++) {
+            const PeSymbol *y = &m->sym[i];
+            runs = runs || y->role == PE_PARAM_RUN;
+            if (y->role == PE_INPUT || (y->role == PE_PARAM && isnan(s->rows[y->slot].start))) names[n++] = y->name;
+        }
+        for (int i = 0; i < s->prog.nst; i++) {
+            if (s->prog.st[i].kind != PE_ST_OBJECTIVE || s->prog.st[i].weight_name < 0) continue;
+            const char *w = s->prog.names[s->prog.st[i].weight_name];
+            bool listed = false;
+            for (int k = 0; k < n; k++) listed = listed || !strcmp(names[k], w);
+            if (!listed) names[n++] = w;
+        }
+    } else {
+        names[n++] = "x";
+    }
+    const int ninput = n;
+    for (int i = 0; i < m->neq && s->compiled; i++) {
+        const PeSymbol *e = &m->sym[m->eq_sym[i]];
+        if (m->noutput ? e->is_output : !feeds_another(m, e)) names[n++] = e->name;
+    }
+    if (!s->compiled) names[n++] = "y";
+
+    Text t = {0};
+    for (int r = 0; r < 3; r++) {
+        if (runs) put(&t, r ? "run%d," : "run,", r);
+        for (int i = 0; i < n; i++) {
+            if (r == 0) put(&t, "%s", names[i]);
+            else put(&t, i < ninput ? "%d" : "%d.5", r);
+            put(&t, i + 1 < n ? "," : "\n");
+        }
+    }
+    return finish_text(&t);
+}

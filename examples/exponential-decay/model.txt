@@ -1,0 +1,3 @@
+# Exponential decay to a baseline (synthetic data)
+y = A*exp(-k*x) + B
+objective least_squares
