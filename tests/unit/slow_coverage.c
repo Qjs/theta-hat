@@ -44,11 +44,12 @@ static void test_coverage(void) {
             const int j = case_index(&c, names[k], 0);
             in_param[k] += q.lo[j] <= want[k] && want[k] <= q.hi[j];
         }
-        f64 held[1] = {0}, y, ci, pi;
+        f64 held[1] = {0}, y, ci[2], pi[2];
         const PeBandRequest r = {0, 0, 0, held, probe, probe, 1};
-        TEST_ASSERT_TRUE(pe_band(&c.p, pe_fit_params(f), &q, 0.95, &r, NULL, &y, &ci, &pi, NULL));
-        in_curve += fabs(truth(probe) - y) <= ci;
-        in_new += fabs(truth(probe) + noise * normal(&seed) - y) <= pi;
+        TEST_ASSERT_TRUE(pe_band(&c.p, pe_fit_params(f), &q, 0.95, &r, NULL, &y, ci, pi, NULL));
+        const f64 fresh = truth(probe) + noise * normal(&seed);
+        in_curve += ci[0] <= truth(probe) && truth(probe) <= ci[1];
+        in_new += pi[0] <= fresh && fresh <= pi[1];
         pe_stats_free(&q);
         pe_fit_free(f);
     }

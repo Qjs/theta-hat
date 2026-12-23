@@ -19,6 +19,27 @@ void pe_report_row(const PeView *v, int i, PeReportRow *out);
  * value per run, and for all of them when the fit is not to be relied on. */
 void pe_report_value(const PeView *v, int name, char *out, size_t cap);
 
+/* What a finished bootstrap adds to a row: the estimate less its bias with the bootstrap's standard
+ * error, its interval, and how much wider or narrower that is than the row's, such as "+12%". All
+ * are "-" where the bootstrap says nothing about the parameter. v must have a bootstrap. */
+typedef struct {
+    char estimate[112], interval[112], change[24];
+} PeReportBoot;
+void pe_report_boot_row(const PeView *v, int i, PeReportBoot *out);
+/* In words: do the bootstrap and the intervals of the fit agree, and is there bias that matters? */
+void pe_report_boot_verdict(const PeView *v, char *out, size_t cap);
+const char *pe_report_boot_method(PeBootMethod m); /* "residuals", "rows" or "whole runs" */
+
+/* The spread of the measurements that a likelihood objective estimates too, as one more row: "Shape
+ * of y" and so on. False when there is none to show, as for least squares. */
+bool pe_report_scatter_row(const PeView *v, PeReportRow *out);
+/* "Log-likelihood -16.697, AICc 39.108". Empty, and false, unless the fit has sound intervals; AICc is
+ * left out where there are too few measurements for it. */
+bool pe_report_likelihood(const PeView *v, char *out, size_t cap);
+/* In words: which of the compared fits the data favour, and how clearly. */
+void pe_report_compare_verdict(const PeView *v, char *out, size_t cap);
+const char *pe_report_objective(PeObjective o); /* "Least squares", "Gamma" */
+
 /* The result as text to read. Intervals appear only when the fit supports them; otherwise the text
  * says why not. At most max_points measurements are listed with their predictions, and the text
  * says how many were left out. alone adds the model, how the fit went and its warnings, for a file

@@ -49,6 +49,11 @@ static void test_highlight_roles(void) {
 }
 
 static void test_highlight_without_model(void) {
+    color("objective gamma", NULL);
+    TEST_ASSERT_EQUAL_INT(2, count);
+    is(1, "gamma", PE_HL_KEYWORD);
+    color("y = gamma*normal\ngamma", NULL); /* free for parameters anywhere else */
+    TEST_ASSERT_EQUAL_INT(0, count);
     color("fixed k = 1.", NULL);
     TEST_ASSERT_EQUAL_INT(2, count);
     is(0, "fixed", PE_HL_KEYWORD);

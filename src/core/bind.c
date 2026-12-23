@@ -1,4 +1,5 @@
 #include "core/bind.h"
+#include "core/likelihood.h"
 #include "q_util.h"
 
 #include <stdio.h>
@@ -157,6 +158,13 @@ bool pe_bind(const PeModel *m, const PeTable *t, PeDataset *s, PeDiags *d) {
             }
             f64 v;
             if (!number_in(d, t, r, y->column, &v)) continue;
+            if (pe_objective_relative(m->objective) && !(v > 0)) {
+                char why[120];
+                snprintf(why, sizeof why, ": the %s objective needs values greater than 0. Leave the cell blank to skip it.",
+                         pe_objective_name(m->objective));
+                cell_error(d, t, r, y->column, "numbers", why);
+                continue;
+            }
             s->obs_row[s->nobs] = r;
             s->obs_eq[s->nobs] = e;
             s->obs_y[s->nobs] = v;

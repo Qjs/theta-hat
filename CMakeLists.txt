@@ -35,6 +35,9 @@ add_library(pe_core STATIC
     src/core/linalg.c
     src/core/fit.c
     src/core/stats.c
+    src/core/bootstrap.c
+    src/core/likelihood.c
+    src/core/compare.c
     src/core/highlight.c
     src/core/math.c
     src/core/helptext.c
@@ -64,7 +67,7 @@ target_link_libraries(pe_sym PUBLIC pe_core PRIVATE symengine)
 pe_set_warnings(pe_sym)
 
 # ---- session: application state without a window ---------------------------
-set(PE_EXAMPLES exponential-decay michaelis-menten arrhenius heat-inactivation)
+set(PE_EXAMPLES exponential-decay michaelis-menten arrhenius heat-inactivation time-to-failure)
 set(example_dir ${CMAKE_CURRENT_BINARY_DIR}/examples)
 set(example_sources ${example_dir}/examples.c)
 set(example_externs "")
@@ -122,7 +125,7 @@ set(font_dir ${CMAKE_CURRENT_BINARY_DIR}/generated)
 pe_embed_file(${IMGUI_DIR}/misc/fonts/Karla-Regular.ttf pe_font_body ${font_dir}/font_body.c)
 pe_embed_file(${IMGUI_DIR}/misc/fonts/Roboto-Medium.ttf pe_font_title ${font_dir}/font_title.c)
 pe_embed_file(${IMGUI_DIR}/misc/fonts/Cousine-Regular.ttf pe_font_mono ${font_dir}/font_mono.c)
-add_library(pe_plot STATIC src/plot/chart.c src/plot/image.c src/plot/raster.c src/ui/theme.c ${font_dir}/font_body.c ${font_dir}/font_title.c
+add_library(pe_plot STATIC src/plot/chart.c src/plot/refits.c src/plot/spread.c src/plot/image.c src/plot/raster.c src/ui/theme.c ${font_dir}/font_body.c ${font_dir}/font_title.c
     ${font_dir}/font_mono.c)
 target_include_directories(pe_plot PUBLIC src)
 target_link_libraries(pe_plot PUBLIC pe_session pe_imgui)

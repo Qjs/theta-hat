@@ -127,6 +127,35 @@ y = a*x + b
 objective least_squares weights w
 ```
 
+### Choosing a distribution
+
+Least squares treats the errors as normal and equally large. Many measurements are not like that: sizes, times and concentrations cannot be negative, and large ones often scatter more. Name a distribution instead, and the fit finds the parameters that make your measurements most probable. This is called maximum likelihood.
+
+```model valid
+y = a*exp(-k*x)
+objective gamma
+```
+
+- objective normal: errors are normal and equally large. The estimates are those of least squares, and the size of the errors is reported as SD.
+- objective lognormal: the logarithm of a measurement is normal. The equation gives the median. SD is that of the natural logarithm, so 0.1 means errors of about 10%.
+- objective gamma: the equation gives the mean, and the standard deviation is a fixed share of it: 1 divided by the square root of the shape. A shape of 25 means errors of about 20%.
+
+With lognormal and gamma every measurement and every prediction must be greater than 0. Their intervals for the measured curve and for new measurements stay above 0 too, and are longer on the upper side.
+
+These three work with one measured column so far, and only least_squares takes weights:
+
+```model invalid
+y = a*x + b
+objective gamma weights w
+```
+
+To describe a plain sample, with no input column, make the equation a single parameter:
+
+```model valid
+y = middle
+objective lognormal
+```
+
 ## Reading the results
 
 After a fit, the Results tab of the Parameters pane lists each parameter as estimate ± standard error, then the lower and upper limit of its confidence interval, such as 4.012 ± 0.071 (3.860, 4.164). Start values and limits for the fit are in the tab beside it.
@@ -151,10 +180,47 @@ The Derivatives tab shows each equation with its derivative by every parameter. 
 - A name that begins with a function name, such as log_n, stays as typed, so that it does not look like a logarithm.
 - ln is the natural logarithm, which you type as log.
 
+## Comparing fits
+
+Every fit you can rely on is added to the Compare tab. Change the equation or the objective, fit again, and the two stand side by side. Fitting the same model again replaces its entry. Any change to the data empties the table, because only fits of the same measurements can be compared.
+
+- Log-likelihood says how probable the fit makes your measurements. Higher is better, but more parameters always raise it.
+- K counts the parameters, with one more for the size of the errors.
+- AICc is 2K minus twice the log-likelihood, plus a correction for few measurements. Lower is better. Only differences matter: its own value means nothing.
+- Difference is how far a fit is above the lowest. Below 2, the data cannot tell the two apart. Above 10, they clearly favour the lower one.
+- Weight is the share of the support a fit has among those listed.
+
+The histogram shows your measurements. For a plain sample, each curve is the fitted distribution. For an equation with inputs, each stepped line is the number of measurements that fit expects in every bar.
+
+AICc ranks the fits you tried. The best of them can still be a poor description, so look at the histogram and the Residuals tab too. A fit is left out, with the reason, if its curve passes through every measurement or if there are too few measurements for its parameters.
+
+Do not compare a fit of a column with a fit of its logarithm: these are different measurements. Use objective lognormal instead.
+
 ## What intervals mean
 
 A 95% confidence interval comes from a procedure that covers the true value in about 95% of repeated experiments. A prediction interval is wider: it is for one new measurement.
 
-These intervals assume that the model is right, that errors are independent and normal, and that they are equally large after weighting. For strongly curved models or few data they are approximate.
+These intervals assume that the model is right, that errors are independent, and that they follow the objective: normal and equally large after weighting, unless you chose another distribution. For strongly curved models or few data they are approximate.
 
 If the data cannot determine a parameter, the app says so and shows no intervals.
+
+## Checking the intervals with a bootstrap
+
+The intervals above treat the model as nearly straight around the estimate. A bootstrap does not. The Bootstrap tab draws many new data sets from yours, fits each one, and looks at how far the estimates spread. Fit first, then choose what to draw:
+
+- Residuals: the fitted curve plus errors drawn from your own residuals. For independent errors that are equally large after weighting.
+- Fitted distribution: takes the place of Residuals when the objective names a distribution. New measurements are drawn from that distribution as fitted, so it must be a good description of your data.
+- Rows: whole rows of the data. For independent rows whose errors differ in size. If parameters have one value per run, rows are drawn within each run.
+- Whole runs: for rows that are related within a run. It needs about 10 runs or more, and says nothing about a parameter with one value per run.
+
+Each histogram shows the refitted values of one parameter. The curve over it is the spread that the standard error of the fit assumes. If the bars follow the curve, the intervals of the fit were good enough. If the bars lean to one side or are wider, use the bootstrap limits.
+
+The Results tab then puts both answers side by side:
+
+- Corrected ± SE is the estimate with its bias taken off, then the bootstrap standard error. Bias is how far the refits lie from the estimate on average. A curved model can give estimates that are too high or too low on average.
+- CI holds the bootstrap limits. They need not lie equally far from the estimate.
+- Width change compares the width of the bootstrap interval with that of the fit. Wider is not worse: it means the interval of the fit was too narrow.
+
+A bootstrap checks an estimate; it cannot add information to your data. It does not correct a wrong model, and with very few measurements it is itself only rough. When the bias is small beside the standard error, keep the estimate of the fit.
+
+Some refits may fail. They are counted and left out, with a warning above 5%. The same seed gives the same result again. The bands in the plots and the prediction intervals still come from the fit.

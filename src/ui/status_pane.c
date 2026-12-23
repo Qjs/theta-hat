@@ -1,4 +1,5 @@
 #include "ui/status_pane.h"
+#include "report.h"
 #include "ui/data_pane.h"
 #include "ui/editor.h"
 #include "ui/help.h"
@@ -65,6 +66,14 @@ static void outcome(const PeView *v) {
     pe_help_messages(v->warnings, UI_WARN, NULL);
     if (!v->params) return;
     char line[200];
+    const bool likely = v->model->objective != PE_LEAST_SQUARES; /* its scatter is among the results */
+    char likelihood[100];
+    if (pe_report_likelihood(v, likelihood, sizeof likelihood)) {
+        if (likely) snprintf(line, sizeof line, "%s over %d measurements.", likelihood, v->data->nobs);
+        else snprintf(line, sizeof line, "%s.", likelihood);
+        ui_text(UI_DIM, line);
+    }
+    if (likely) return;
     int n = snprintf(line, sizeof line, "Sum of squares %.6g over %d measurements.", v->sse, v->data->nobs);
     if (v->stats && v->stats->df > 0)
         snprintf(line + n, sizeof line - (size_t)n, " Residual standard deviation %.4g, %g degrees of freedom.",

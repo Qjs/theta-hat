@@ -18,6 +18,8 @@ int main(void) {
     suite_fit();
     suite_nist();
     suite_stats();
+    suite_bootstrap();
+    suite_likelihood();
     suite_session();
     suite_examples();
     suite_highlight();

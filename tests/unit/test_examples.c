@@ -22,7 +22,7 @@ static f64 param_value(const PeExample *e, const char *name, const char *column)
 }
 
 static void test_examples_fit(void) {
-    TEST_ASSERT_EQUAL_INT(4, pe_example_count());
+    TEST_ASSERT_EQUAL_INT(5, pe_example_count());
     PeSession *s = pe_session_new();
     for (int i = 0; i < pe_example_count(); i++) {
         const char *title = pe_example_title(i), *why = "";

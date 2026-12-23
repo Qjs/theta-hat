@@ -35,15 +35,19 @@ Known gaps, found in review and not yet fixed:
 - A run name with invisible characters is written out in results, and `predict` does not accept that written form.
 - Tried with Claude Code on Linux only: a fit with a graph, a model the data cannot determine, and a file with decimal commas. Other agents, Windows and macOS are untested.
 
-## Stage 2 · Bootstrap · after stage 1
+## Stage 2 · Bootstrap · in progress
 
-Background workers without shared memory, residual, case and run resampling, bootstrap bands, project files.
+Done: residual, row (case) and whole-run resampling in `src/core/bootstrap`, run between frames with progress and cancel; histograms and a comparison with the intervals of the fit; coverage simulations (`ctest -L slow`). Every refit has its own random numbers, so the result does not depend on how the work is divided.
+
+Still to do: bootstrap bands for curves and sub-equations, bootstraps through MCP, background workers without shared memory, project files.
 
 *Done when* coverage tests pass, results match for one and several workers, and the interface stays responsive.
 
-## Stage 3 · Likelihood · after stage 2
+## Stage 3 · Likelihood · in progress
 
-Built-in and custom objectives, censored values, parametric bootstrap.
+Done: normal, lognormal and gamma objectives in `src/core/likelihood`, solved as least squares on residuals chosen so that both have the same optimum; intervals and bands for each; draws from the fitted distribution in the bootstrap; fits of the same data ranked by AICc in `src/core/compare`, with a histogram in the Compare tab; the `time-to-failure` example; coverage and selection simulations (`ctest -L slow`).
+
+Still to do: several measured columns, each with its own scatter; weights with these objectives; Poisson and custom objectives; censored values; likelihood intervals; comparisons through MCP.
 
 *Done when* fitting censored data by `normal` recovers known parameters more accurately in simulation than dropping them.
 
@@ -63,4 +67,4 @@ CVODES, several states, inputs that vary over time, joint fits.
 | PE-004 Forward derivatives | Stage 1: symbolic derivatives in `src/sym` instead |
 | PE-005 Nonlinear least squares | Stage 1: `src/core/fit` |
 | PE-006 Interactive model editor | Stage 1: `src/ui/editor` |
-| PE-007 Inference | Stage 1: linearized intervals in `src/core/stats`. Stage 2: bootstrap |
+| PE-007 Inference | Stage 1: linearized intervals in `src/core/stats`. Stage 2: `src/core/bootstrap` for parameters; bands to do |

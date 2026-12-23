@@ -28,6 +28,7 @@ typedef struct {
     const PeProgram *prog;
     PeSymbol *sym;
     int nsym, ninput, nparam, neq, noutput;
+    PeObjective objective;
     int weight_column;                 /* -1 when unweighted */
     int *by_name;                      /* symbol for each program name, -1 when it has none */
     int input_sym[PE_MAX_INPUTS];

@@ -1,3 +1,4 @@
+#include "core/likelihood.h"
 #include "session.h"
 #include "q_util.h"
 #include "report.h"
@@ -320,6 +321,264 @@ static void test_session_rank_deficient(void) {
     pe_session_free(s);
 }
 
+static void boot(PeSession *s, PeBootMethod method, int refits) {
+    const PeBootOptions o = {method, refits, 1};
+    TEST_ASSERT_TRUE_MESSAGE(pe_session_bootstrap(s, &o), view(s).boot_note);
+    for (int i = 0; i < 100000 && view(s).boot_running; i++) pe_session_tick(s, 5);
+    TEST_ASSERT_NOT_NULL(view(s).boot);
+}
+
+static void test_session_bootstrap(void) {
+    PeSession *s = line_session();
+    const PeBootOptions o = {PE_BOOT_RESIDUAL, 2000, 1};
+    TEST_ASSERT_FALSE(pe_session_bootstrap(s, &o)); /* no fit yet */
+    TEST_ASSERT_EQUAL_STRING("Fit the model first.", view(s).boot_note);
+    run(s);
+    const u32 before = view(s).version;
+    boot(s, PE_BOOT_RESIDUAL, 2000);
+    PeView v = view(s);
+    TEST_ASSERT_NOT_EQUAL(before, v.version);
+    TEST_ASSERT_EQUAL_INT(2000, v.boot->done);
+    TEST_ASSERT_NOT_NULL(v.params);
+    const f64 lo = v.boot->lo[0];
+    pe_session_set_level(s, 0.8);
+    TEST_ASSERT_TRUE(view(s).boot->lo[0] > lo);
+    pe_session_set_level(s, 0.95);
+
+    PeReportBoot b;
+    v = view(s);
+    pe_report_boot_row(&v, 0, &b);
+    TEST_ASSERT_NOT_NULL_MESSAGE(strstr(b.estimate, " ± 0.0"), b.estimate);
+    TEST_ASSERT_TRUE(b.interval[0] == '(' && (b.change[0] == '+' || b.change[0] == '-' || b.change[0] == '0'));
+    char text[600];
+    pe_report_boot_verdict(&v, text, sizeof text);
+    TEST_ASSERT_NOT_NULL_MESSAGE(strstr(text, "standard error"), text);
+    report_has(s, 10, "\nBootstrap: 2000 refits, drawing residuals, seed 1\n");
+    report_has(s, 10, b.interval);
+
+    pe_session_set_text(s, "y = a*x + b + 0"); /* any change to the model removes it */
+    TEST_ASSERT_NULL(view(s).boot);
+    run(s);
+    TEST_ASSERT_NULL(view(s).boot);
+    report_lacks(s, "Bootstrap");
+    pe_session_free(s);
+}
+
+static void test_session_bootstrap_cancel_and_restart(void) {
+    PeSession *s = curve_session();
+    run(s);
+    const f64 a = view(s).params[0];
+    const PeBootOptions o = {PE_BOOT_ROW, 20000, 1};
+    TEST_ASSERT_TRUE(pe_session_bootstrap(s, &o));
+    TEST_ASSERT_TRUE(view(s).boot_running && view(s).boot_refits == 20000);
+    pe_session_cancel(s);
+    PeView v = view(s);
+    TEST_ASSERT_FALSE(v.boot_running);
+    TEST_ASSERT_NULL(v.boot);
+    TEST_ASSERT_EQUAL_STRING("Cancelled.", v.boot_note);
+    TEST_ASSERT_TRUE(v.fit_status == PE_FIT_CONVERGED && v.params[0] == a && v.stats); /* the fit stays */
+    TEST_ASSERT_TRUE(pe_session_bootstrap(s, &o));
+    TEST_ASSERT_TRUE(pe_session_fit(s, NULL)); /* a new fit replaces both */
+    v = view(s);
+    TEST_ASSERT_FALSE(v.boot_running);
+    TEST_ASSERT_NULL(v.params);
+    pe_session_free(s);
+}
+
+/* Made-up refits, to see what is said about them. */
+static void test_session_bootstrap_verdict(void) {
+    PeSession *s = line_session();
+    run(s);
+    boot(s, PE_BOOT_RESIDUAL, 500);
+    PeView v = view(s);
+    PeBootResult r = *v.boot;
+    const PeDiags none = {0};
+    f64 se[2], bias[2] = {0, 0}, lo[2], hi[2];
+    for (int i = 0; i < 2; i++) se[i] = v.stats->se[i], lo[i] = v.stats->lo[i], hi[i] = v.stats->hi[i];
+    r.se = se, r.bias = bias, r.lo = lo, r.hi = hi;
+    v.boot = &r;
+    v.boot_warnings = &none;
+    char text[600];
+    pe_report_boot_verdict(&v, text, sizeof text);
+    TEST_ASSERT_EQUAL_STRING_LEN("The bootstrap agrees with the intervals of the fit", text, 50);
+    TEST_ASSERT_NOT_NULL_MESSAGE(strstr(text, "need no correction"), text);
+    hi[1] += se[1];
+    bias[1] = se[1] / 2;
+    pe_report_boot_verdict(&v, text, sizeof text);
+    TEST_ASSERT_NOT_NULL_MESSAGE(strstr(text, "moves the interval of b by 1.0 standard errors"), text);
+    TEST_ASSERT_NOT_NULL_MESSAGE(strstr(text, "Use the bootstrap intervals."), text);
+    TEST_ASSERT_NOT_NULL_MESSAGE(strstr(text, "b too high, by about 50% of its standard error"), text);
+    PeReportBoot b;
+    pe_report_boot_row(&v, 1, &b);
+    TEST_ASSERT_EQUAL_STRING("+16%", b.change); /* one more on 2 x 3.18 standard errors */
+    r.se[0] = NAN;
+    pe_report_boot_row(&v, 0, &b);
+    TEST_ASSERT_EQUAL_STRING("-", b.estimate);
+    pe_session_free(s);
+}
+
+static const char *SAMPLE = "y\n1.2\n0.7\n2.9\n4.1\n1.9\n3.3\n0.9\n2.2\n5.6\n1.4\n";
+
+static PeSession *sample_session(const char *csv, const char *model) {
+    PeSession *s = pe_session_new();
+    pe_session_set_text(s, model);
+    load(s, csv);
+    start(s, "m", 1);
+    run(s);
+    return s;
+}
+
+static void fit_as(PeSession *s, const char *model) {
+    pe_session_set_text(s, model);
+    run(s);
+}
+
+static void test_session_compares_fits(void) {
+    PeSession *s = sample_session(SAMPLE, "# a sample\ny = m\nobjective gamma");
+    PeView v = view(s);
+    TEST_ASSERT_EQUAL_INT(1, v.compared->n);
+    TEST_ASSERT_EQUAL_INT(v.compared->fit[0].id, v.compared_id);
+    TEST_ASSERT_EQUAL_STRING("y = m", v.compared->fit[0].equation);
+    char text[500];
+    pe_report_compare_verdict(&v, text, sizeof text);
+    TEST_ASSERT_NOT_NULL_MESSAGE(strstr(text, "fit again"), text);
+    fit_as(s, "y = m\nobjective normal");
+    fit_as(s, "y = m\nobjective lognormal");
+    v = view(s);
+    TEST_ASSERT_EQUAL_INT(3, v.compared->n);
+    /* AICc from the reference log-likelihoods of test_likelihood.c */
+    const f64 want[] = {4 + 2 * 16.6152282223 + 12.0 / 7, 4 + 2 * 16.6970281698 + 12.0 / 7, 4 + 2 * 18.1443832357 + 12.0 / 7};
+    const PeObjective order[] = {PE_LOGNORMAL, PE_GAMMA, PE_NORMAL};
+    const f64 total = 1 + exp((want[0] - want[1]) / 2) + exp((want[0] - want[2]) / 2);
+    for (int i = 0; i < 3; i++) {
+        const PeCompared *f = &v.compared->fit[i];
+        TEST_ASSERT_EQUAL_INT(order[i], f->objective);
+        TEST_ASSERT_EQUAL_INT(2, f->nlik);
+        TEST_ASSERT_DOUBLE_WITHIN(1e-7, want[i], f->aicc);
+        TEST_ASSERT_DOUBLE_WITHIN(1e-7, want[i] - want[0], f->behind);
+        TEST_ASSERT_DOUBLE_WITHIN(1e-7, exp((want[0] - want[i]) / 2) / total, f->share);
+    }
+    TEST_ASSERT_EQUAL_INT(2, v.compared_id); /* the third */
+    pe_report_compare_verdict(&v, text, sizeof text);
+    TEST_ASSERT_NOT_NULL_MESSAGE(strstr(text, "cannot tell C (lognormal) and A (gamma) apart"), text);
+    report_has(s, 0, "lognormal");
+    report_has(s, 0, "cannot tell C (lognormal) and A (gamma) apart");
+    /* the curve over the histogram is the density itself, as every prediction is the same */
+    TEST_ASSERT_DOUBLE_WITHIN(1e-12, pe_lik_density(PE_LOGNORMAL, 2, v.params[0], v.stats->scatter), pe_compare_density(v.compared, 0, 0, 2));
+
+    TEST_ASSERT_TRUE(pe_compare_is_sample(v.compared, 0, 0));
+    TEST_ASSERT_DOUBLE_WITHIN(1e-9, 5, pe_compare_expected(v.compared, 0, 0, 0, v.params[0])); /* half lie below the median */
+    TEST_ASSERT_DOUBLE_WITHIN(1e-9, 10, pe_compare_expected(v.compared, 0, 0, 0, 1e9));
+
+    fit_as(s, "# only a comment differs\ny  =  m\nobjective gamma"); /* the same model again */
+    v = view(s);
+    TEST_ASSERT_EQUAL_INT(3, v.compared->n);
+    TEST_ASSERT_EQUAL_INT(0, v.compared_id);
+    pe_session_compare_remove(s, 1);
+    v = view(s);
+    TEST_ASSERT_EQUAL_INT(2, v.compared->n);
+    TEST_ASSERT_EQUAL_INT(-1, v.compared_id);
+    TEST_ASSERT_DOUBLE_WITHIN(1e-7, want[2] - want[0], v.compared->fit[1].behind);
+    pe_session_edit_cell(s, 0, 0, "1.3"); /* other data: none of it holds */
+    TEST_ASSERT_EQUAL_INT(0, view(s).compared->n);
+    run(s);
+    TEST_ASSERT_EQUAL_INT(1, view(s).compared->n);
+    load(s, SAMPLE);
+    TEST_ASSERT_EQUAL_INT(0, view(s).compared->n);
+    run(s);
+    TEST_ASSERT_TRUE(pe_session_load_example(s, 0));
+    TEST_ASSERT_EQUAL_INT(0, view(s).compared->n);
+    pe_session_free(s);
+}
+
+static void test_session_compares_only_what_can_be_compared(void) {
+    PeSession *s = sample_session("y,z\n1,2\n2,3\n3,5\n5,9\n4,6\n7,8\n", "y = m");
+    TEST_ASSERT_EQUAL_INT(1, view(s).compared->n);
+    fit_as(s, "y = m*z");
+    TEST_ASSERT_FALSE(pe_compare_is_sample(view(s).compared, view(s).compared->fit[0].nlik == 2 && view(s).compared->fit[0].equation[5] == '*' ? 0 : 1, 0));
+    pe_session_compare_remove(s, -1);
+    fit_as(s, "y = m");
+    fit_as(s, "z = m"); /* another column */
+    PeView v = view(s);
+    TEST_ASSERT_EQUAL_INT(1, v.compared->n);
+    TEST_ASSERT_EQUAL_INT(-1, v.compared_id);
+    TEST_ASSERT_NOT_NULL_MESSAGE(strstr(v.compared_note, "other measurements"), v.compared_note);
+    pe_session_compare_remove(s, -1);
+    TEST_ASSERT_EQUAL_INT(0, view(s).compared->n);
+    run(s);
+    TEST_ASSERT_EQUAL_INT(1, view(s).compared->n);
+    pe_session_free(s);
+
+    s = sample_session("y\n1\n2\n3\n", "y = m"); /* n = 3 leaves nothing for the correction */
+    v = view(s);
+    TEST_ASSERT_TRUE(v.stats->intervals_ok);
+    TEST_ASSERT_EQUAL_INT(0, v.compared->n);
+    TEST_ASSERT_NOT_NULL_MESSAGE(strstr(v.compared_note, "at least 4 measurements"), v.compared_note);
+    pe_session_free(s);
+
+    s = sample_session("x,y\n1,2\n2,4\n3,6\n4,8\n5,10\n", "y = m*x"); /* no scatter at all */
+    v = view(s);
+    TEST_ASSERT_EQUAL_INT(0, v.compared->n);
+    TEST_ASSERT_NOT_NULL_MESSAGE(strstr(v.compared_note, "passes through every measurement"), v.compared_note);
+    pe_session_free(s);
+
+    s = sample_session(SAMPLE, "y = m"); /* a full table says so rather than drop one */
+    for (int i = 1; i <= PE_MOST_COMPARED; i++) {
+        char model[40];
+        snprintf(model, sizeof model, "y = m + %d", i);
+        fit_as(s, model);
+    }
+    v = view(s);
+    TEST_ASSERT_EQUAL_INT(PE_MOST_COMPARED, v.compared->n);
+    TEST_ASSERT_NOT_NULL_MESSAGE(strstr(v.compared_note, "Remove one"), v.compared_note);
+    pe_session_free(s);
+}
+
+static void test_session_no_likelihood_without_intervals(void) {
+    PeSession *s = sample_session(SAMPLE, "y = m");
+    PeView v = view(s);
+    char text[100];
+    TEST_ASSERT_TRUE(pe_report_likelihood(&v, text, sizeof text));
+    TEST_ASSERT_NOT_NULL_MESSAGE(strstr(text, ", AICc "), text);
+    pe_session_param(s, 0)->hi = 2; /* below the best value, so the estimate ends on the bound */
+    pe_session_params_changed(s, true);
+    run(s);
+    v = view(s);
+    TEST_ASSERT_TRUE(v.fit_status == PE_FIT_CONVERGED && v.params[0] == 2 && !v.stats->intervals_ok);
+    TEST_ASSERT_FALSE(pe_report_likelihood(&v, text, sizeof text));
+    TEST_ASSERT_EQUAL_STRING("", text);
+    report_lacks(s, "AICc");
+    pe_session_free(s);
+}
+
+static void test_session_likelihood_report(void) {
+    PeSession *s = sample_session(SAMPLE, "y = m\nobjective gamma");
+    PeView v = view(s);
+    PeReportRow r;
+    TEST_ASSERT_TRUE(pe_report_scatter_row(&v, &r));
+    TEST_ASSERT_EQUAL_STRING("Shape of y", r.label);
+    TEST_ASSERT_EQUAL_STRING_LEN("2.7 ± 1.1", r.estimate, 10);
+    report_has(s, 0, "Shape of y");
+    report_has(s, 0, "Log-likelihood -16.697, AICc 39.108");
+    fit_as(s, "y = m\nobjective lognormal");
+    v = view(s);
+    TEST_ASSERT_TRUE(pe_report_scatter_row(&v, &r));
+    TEST_ASSERT_EQUAL_STRING("SD of log(y)", r.label);
+    fit_as(s, "y = m");
+    v = view(s);
+    TEST_ASSERT_FALSE(pe_report_scatter_row(&v, &r));
+    pe_session_free(s);
+
+    s = pe_session_new(); /* a prediction below 0 */
+    pe_session_set_text(s, "y = a - x\nobjective gamma");
+    load(s, "x,y\n1,4\n2,3\n3,2\n4,1\n");
+    start(s, "a", 2);
+    TEST_ASSERT_TRUE(pe_session_fit(s, NULL));
+    pe_session_tick(s, 100);
+    TEST_ASSERT_NOT_NULL_MESSAGE(strstr(view(s).note, "above 0"), view(s).note);
+    pe_session_free(s);
+}
+
 static void value_is(const PeView *v, const char *name, const char *want) {
     char text[PE_NAME_CAP] = "unset";
     for (int i = 0; i < v->model->prog->nname; i++)
@@ -459,6 +718,13 @@ void suite_session(void) {
     RUN_TEST(test_session_edit_during_fit);
     RUN_TEST(test_session_drops_old_results);
     RUN_TEST(test_session_rank_deficient);
+    RUN_TEST(test_session_bootstrap);
+    RUN_TEST(test_session_bootstrap_cancel_and_restart);
+    RUN_TEST(test_session_bootstrap_verdict);
+    RUN_TEST(test_session_compares_fits);
+    RUN_TEST(test_session_compares_only_what_can_be_compared);
+    RUN_TEST(test_session_likelihood_report);
+    RUN_TEST(test_session_no_likelihood_without_intervals);
     RUN_TEST(test_session_values_for_the_fitted_equation);
     RUN_TEST(test_session_unfinished_fit_has_no_intervals);
     RUN_TEST(test_session_crosscheck_blocks);

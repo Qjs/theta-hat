@@ -1,5 +1,6 @@
 #include "engine/engine.h"
 #include "core/helptext.h"
+#include "core/likelihood.h"
 #include "engine/json.h"
 #include "import.h"
 #include "plot/image.h"
@@ -439,11 +440,26 @@ static void fit_result(PeEngine *e, PeJson *j, int max_points) {
     begin(e, j, &v);
     begin_rest(e, j, &v);
     if (outcome(e, j, &v, status_name(e, &v), max_points)) {
-        pe_json_num(j, "sum_of_squares", v.sse);
+        const bool relative = pe_objective_relative(v.model->objective); /* its residuals are not in the units of the data */
+        if (!relative) pe_json_num(j, "sum_of_squares", v.sse);
         pe_json_int(j, "iterations", v.iterations);
         if (v.stats) {
             pe_json_num(j, "degrees_of_freedom", v.stats->df);
-            pe_json_num(j, "residual_sd", sqrt(v.stats->s2));
+            if (!relative) pe_json_num(j, "residual_sd", sqrt(v.stats->s2));
+        }
+        if (sound(&v)) {
+            pe_json_num(j, "log_likelihood", v.stats->loglik);
+            pe_json_num(j, "aicc", v.stats->aicc);
+        }
+        PeReportRow row;
+        if (pe_report_scatter_row(&v, &row)) {
+            pe_json_open(j, "scatter", '{');
+            pe_json_str(j, "name", row.label);
+            pe_json_num(j, "value", v.stats->scatter);
+            pe_json_num(j, "standard_error", v.stats->scatter_se);
+            pe_json_num(j, "lower", v.stats->scatter_lo);
+            pe_json_num(j, "upper", v.stats->scatter_hi);
+            pe_json_close(j, '}');
         }
         if (sound(&v)) {
             const int n = v.stats->nfree;
@@ -523,7 +539,10 @@ static bool caption(const PeEngine *e, const PeView *v, const PeChart *c, const 
                  info->series[c->series].label[0] ? "At " : "", info->series[c->series].label, info->series[c->series].label[0] ? ". " : "");
     if (c->kind == PE_CHART_RESIDUALS && len < cap)
         snprintf(out + len, cap - len, "%s%s", len ? " " : "",
-                 v->model->weight_column >= 0 ? "Measured minus predicted, times the square root of the weight." : "Measured minus predicted.");
+                 v->model->weight_column >= 0             ? "Measured minus predicted, times the square root of the weight."
+                 : v->model->objective == PE_LOGNORMAL ? "The logarithm of measured over predicted."
+                 : v->model->objective == PE_GAMMA     ? "Measured minus predicted, over predicted."
+                                                       : "Measured minus predicted.");
     len = strlen(out);
     if (curves && info->total > info->n && len < cap)
         snprintf(out + len, cap - len, "%sShowing the first %d of %d curves.", len ? " " : "", info->n, info->total);
@@ -592,10 +611,10 @@ const char *pe_engine_chart_json(PeEngine *e) {
     return finish(j);
 }
 
-static void limits(PeJson *j, const char *lower, const char *upper, f64 value, f64 half) {
-    if (!isfinite(half)) return;
-    pe_json_num(j, lower, value - half);
-    pe_json_num(j, upper, value + half);
+static void limits(PeJson *j, const char *lower, const char *upper, const f64 *two) {
+    if (!isfinite(two[0]) || !isfinite(two[1])) return;
+    pe_json_num(j, lower, two[0]);
+    pe_json_num(j, upper, two[1]);
 }
 
 const char *pe_engine_predict_json(PeEngine *e) {
@@ -611,14 +630,14 @@ const char *pe_engine_predict_json(PeEngine *e) {
     const char *status = status_name(e, &v);
     const bool good = strcmp(status, "failed") != 0;
     const size_t neq = m ? (size_t)m->neq : 0, cells = good ? (size_t)e->npoint * neq : 0;
-    f64 *y = malloc((3 * cells + 1) * sizeof *y), *ci = y + cells, *pi = ci + cells;
+    f64 *y = malloc((5 * cells + 1) * sizeof *y), *ci = y + cells, *pi = ci + 2 * cells;
     if (!y) return NULL;
     bool computed = good;
     const PeProblem p = {m, v.tape, v.data};
     for (size_t c = 0; c < cells && computed; c++) {
         const Point *at = &e->points[c / neq];
         const PeBandRequest r = {(int)(c % neq), -1, at->run, at->x, 0, 0, 1};
-        computed = pe_band(&p, v.params, sound(&v) ? v.stats : NULL, v.level, &r, NULL, y + c, ci + c, pi + c, NULL);
+        computed = pe_band(&p, v.params, sound(&v) ? v.stats : NULL, v.level, &r, NULL, y + c, ci + 2 * c, pi + 2 * c, NULL);
     }
     if (good && !computed) {
         free(y);
@@ -654,8 +673,8 @@ const char *pe_engine_predict_json(PeEngine *e) {
         pe_json_str(j, "equation", q->name);
         pe_json_bool(j, "measured", q->is_output);
         pe_json_num(j, "value", y[c]);
-        limits(j, "confidence_lower", "confidence_upper", y[c], ci[c]);
-        if (m->weight_column < 0) limits(j, "prediction_lower", "prediction_upper", y[c], pi[c]);
+        limits(j, "confidence_lower", "confidence_upper", ci + 2 * c);
+        if (m->weight_column < 0) limits(j, "prediction_lower", "prediction_upper", pi + 2 * c);
         pe_json_close(j, '}');
         if (c % neq == neq - 1) {
             pe_json_close(j, ']');

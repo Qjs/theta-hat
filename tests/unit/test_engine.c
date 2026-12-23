@@ -1,3 +1,4 @@
+#include "core/likelihood.h"
 #include "engine/engine.h"
 #include "core/helptext.h"
 #include "q_util.h"
@@ -192,9 +193,14 @@ static void test_engine_equals_the_app(void) {
             TEST_ASSERT_TRUE(number(j, "\"estimates\":", "lower", k) == v.stats->lo[k]);
             TEST_ASSERT_TRUE(number(j, "\"estimates\":", "upper", k) == v.stats->hi[k]);
         }
-        TEST_ASSERT_TRUE(number(j, "{", "sum_of_squares", 0) == v.sse);
+        TEST_ASSERT_TRUE(number(j, "{", "log_likelihood", 0) == v.stats->loglik);
+        TEST_ASSERT_TRUE(number(j, "{", "aicc", 0) == v.stats->aicc);
+        const bool relative = pe_objective_relative(v.model->objective);
+        TEST_ASSERT_TRUE(relative == !strstr(j, "\"sum_of_squares\"") && relative == !strstr(j, "\"residual_sd\""));
+        if (relative) TEST_ASSERT_TRUE(number(j, "\"scatter\":", "value", 0) == v.stats->scatter);
+        else TEST_ASSERT_TRUE(number(j, "{", "sum_of_squares", 0) == v.sse);
         TEST_ASSERT_TRUE(number(j, "{", "degrees_of_freedom", 0) == v.stats->df);
-        TEST_ASSERT_TRUE(number(j, "{", "residual_sd", 0) == sqrt(v.stats->s2));
+        if (!relative) TEST_ASSERT_TRUE(number(j, "{", "residual_sd", 0) == sqrt(v.stats->s2));
         TEST_ASSERT_EQUAL_INT(v.iterations, (int)number(j, "{", "iterations", 0));
         const char *corr = strstr(j, "\"correlation\":[[");
         TEST_ASSERT_NOT_NULL(corr);

@@ -57,7 +57,7 @@ static void line_against_textbook(const f64 *w) {
     NEAR(1e-9, slope + t * se_a, q.hi[a]);
     NEAR(1e-9, slope - t * se_a, q.lo[a]);
 
-    f64 held[1] = {0}, gx[5], gy[5], ci[5], pi[5], sens[10];
+    f64 held[1] = {0}, gx[5], gy[5], ci[10], pi[10], sens[10];
     const PeBandRequest r = {0, 0, 0, held, -2, 10, 5};
     TEST_ASSERT_TRUE(pe_band(&c.p, pe_fit_params(f), &q, 0.95, &r, gx, gy, ci, pi, sens));
     const f64 tq = pe_t_quantile(0.975, 4);
@@ -65,8 +65,10 @@ static void line_against_textbook(const f64 *w) {
         const f64 at = -2 + 3 * i, h = 1 / W + (at - mx) * (at - mx) / sxx;
         TEST_ASSERT_DOUBLE_WITHIN(1e-12, at, gx[i]);
         TEST_ASSERT_DOUBLE_WITHIN(1e-10, icpt + slope * at, gy[i]);
-        NEAR(1e-10, tq * s * sqrt(h), ci[i]);
-        NEAR(1e-10, tq * s * sqrt(1 + h), pi[i]);
+        TEST_ASSERT_DOUBLE_WITHIN(1e-9, gy[i] - tq * s * sqrt(h), ci[2 * i]);
+        TEST_ASSERT_DOUBLE_WITHIN(1e-9, gy[i] + tq * s * sqrt(h), ci[2 * i + 1]);
+        TEST_ASSERT_DOUBLE_WITHIN(1e-9, gy[i] - tq * s * sqrt(1 + h), pi[2 * i]);
+        TEST_ASSERT_DOUBLE_WITHIN(1e-9, gy[i] + tq * s * sqrt(1 + h), pi[2 * i + 1]);
         TEST_ASSERT_DOUBLE_WITHIN(1e-10, slope * at, sens[2 * i + a]);
     }
     pe_stats_free(&q);
@@ -150,11 +152,11 @@ static void test_stats_no_interval_cases(void) {
 
     Case c;
     case_open(&c, "y = a*x + b", "x,y\n1,2\n2,4\n");
-    f64 held[1] = {0}, y[3], ci[3], pi[3];
+    f64 held[1] = {0}, y[3], ci[6], pi[6];
     const PeBandRequest r = {0, 0, 0, held, 0, 2, 3};
     TEST_ASSERT_TRUE(pe_band(&c.p, (const f64[]){2, 0}, &q, 0.95, &r, NULL, y, ci, pi, NULL));
     TEST_ASSERT_DOUBLE_WITHIN(1e-12, 4, y[2]);
-    TEST_ASSERT_TRUE(isnan(ci[0]) && isnan(pi[2]));
+    TEST_ASSERT_TRUE(isnan(ci[0]) && isnan(pi[5]));
     TEST_ASSERT_FALSE(pe_band(&c.p, (const f64[]){2, 0}, &q, 0.95, &(PeBandRequest){1, 0, 0, held, 0, 2, 3}, NULL, y, NULL,
                               NULL, NULL));
     pe_stats_free(&q);
@@ -177,7 +179,7 @@ static void test_stats_sensitivities(void) {
     Case c;
     case_open(&c, "y = A*exp(-k*x*g)\ng = 1 + m*u\nper_run A", "run,x,u,y\nr1,0,1,2\nr1,1,1,1\nr2,0,2,3\nr2,2,2,1\nr2,3,2,1\n");
     const int n = pe_problem_nfree(&c.p), A2 = case_index(&c, "A", 1), y_eq = pe_model_find(&c.model, "y")->slot;
-    f64 p[4], held[2], y[4], sens[16], up[4], down[4], pi[4];
+    f64 p[4], held[2], y[4], sens[16], up[4], down[4], ci[8], pi[8];
     TEST_ASSERT_EQUAL_INT(4, n);
     p[case_index(&c, "A", 0)] = 2, p[A2] = 3, p[case_index(&c, "k", 0)] = 0.4, p[case_index(&c, "m", 0)] = 0.3;
     const int x_in = pe_model_find(&c.model, "x")->slot, u_in = pe_model_find(&c.model, "u")->slot;
@@ -202,8 +204,8 @@ static void test_stats_sensitivities(void) {
     TEST_ASSERT_TRUE(pe_stats_build(&c.p, p, NULL, NULL, 0.1, 0.95, &q, &d));
     TEST_ASSERT_TRUE_MESSAGE(q.intervals_ok, q.why_not);
     const PeBandRequest g = {pe_model_find(&c.model, "g")->slot, u_in, 0, (const f64[]){1, 1}, 1, 2, 4};
-    TEST_ASSERT_TRUE(pe_band(&c.p, p, &q, 0.95, &g, NULL, NULL, y, pi, NULL));
-    TEST_ASSERT_TRUE(y[0] > 0 && isnan(pi[0]));
+    TEST_ASSERT_TRUE(pe_band(&c.p, p, &q, 0.95, &g, NULL, NULL, ci, pi, NULL));
+    TEST_ASSERT_TRUE(ci[1] > ci[0] && isnan(pi[0]));
     pe_stats_free(&q);
     case_close(&c);
 }

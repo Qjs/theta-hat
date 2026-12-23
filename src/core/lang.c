@@ -346,7 +346,7 @@ static void expect_equals(Parser *P) {
 }
 
 static PeStatement statement(const Parser *P, PeStatementKind kind, const Token *at) {
-    return (PeStatement){kind, -1, -1, -1, P->line_no, at->col, at->len};
+    return (PeStatement){kind, -1, -1, -1, PE_LEAST_SQUARES, P->line_no, at->col, at->len};
 }
 
 static bool is_derivative(const Parser *P) {
@@ -355,20 +355,36 @@ static bool is_derivative(const Parser *P) {
            memchr(s, ')', (size_t)(P->end - s)) && ((const char *)memchr(s, ')', (size_t)(P->end - s)))[1] == '/';
 }
 
+static const struct { const char *word; PeObjective o; } OBJECTIVES[] = {
+    {"least_squares", PE_LEAST_SQUARES}, {"normal", PE_NORMAL}, {"lognormal", PE_LOGNORMAL}, {"gamma", PE_GAMMA}};
+
+bool pe_objective_known(const char *word) {
+    for (int i = 0; i < ARRAY_LEN(OBJECTIVES); i++)
+        if (!strcmp(word, OBJECTIVES[i].word)) return true;
+    return false;
+}
+
 static void parse_objective(Parser *P) {
     PeStatement s = statement(P, PE_ST_OBJECTIVE, &P->t);
     next(P);
     Token t = P->t;
-    if (is_word(&t, "normal") || is_word(&t, "lognormal") || is_word(&t, "poisson")) {
-        FAIL(P, t.col, t.len, "This objective is not supported yet. Use least_squares.");
+    if (is_word(&t, "poisson")) {
+        FAIL(P, t.col, t.len, "This objective is not supported yet. Use least_squares, normal, lognormal or gamma.");
         return;
     }
-    if (!is_word(&t, "least_squares")) {
-        FAIL(P, t.col, t.len, "unknown objective. Use: objective least_squares");
+    int k = 0;
+    while (k < ARRAY_LEN(OBJECTIVES) && !is_word(&t, OBJECTIVES[k].word)) k++;
+    if (k == ARRAY_LEN(OBJECTIVES)) {
+        FAIL(P, t.col, t.len, "unknown objective. Use least_squares, normal, lognormal or gamma, such as: objective least_squares");
         return;
     }
+    s.objective = OBJECTIVES[k].o;
     next(P);
     if (is_word(&P->t, "weights")) {
+        if (s.objective != PE_LEAST_SQUARES) {
+            FAIL(P, P->t.col, P->t.len, "Only least_squares takes weights.");
+            return;
+        }
         next(P);
         s.weight_name = use_name(P);
         if (!P->failed) next(P);

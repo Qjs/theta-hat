@@ -1,4 +1,5 @@
 #include "core/stats.h"
+#include "core/likelihood.h"
 #include "core/linalg.h"
 #include "q_util.h"
 
@@ -117,6 +118,8 @@ bool pe_stats_build(const PeProblem *p, const f64 *x, const f64 *lo, const f64 *
     out->nfree = n;
     out->nobs = m;
     out->s2 = out->cond = NAN;
+    out->loglik = out->aicc = out->scatter = out->scatter_se = out->scatter_lo = out->scatter_hi = NAN;
+    out->nlik = n + 1;
     if (n < 1 || n > N) {
         pe_diag_add(w, 0, 0, 0, "There are no parameters to report on.");
         return false;
@@ -129,14 +132,21 @@ bool pe_stats_build(const PeProblem *p, const f64 *x, const f64 *lo, const f64 *
     }
     f64 *yhat = jac + (size_t)m * (size_t)n, *work = yhat + m;
     const bool ok = pe_predict(p, x, yhat, jac, work, NULL);
-    if (ok) out->rank = pe_scaled_svd(p, x, jac, norm, s, V);
+    if (ok) out->rank = pe_scaled_svd(p, x, yhat, jac, norm, s, V);
+    f64 size = 0; /* of the data, on the scale of the residuals */
+    for (int i = 0; i < m; i++) size = hypot(size, pe_objective_relative(p->m->objective) ? 1 : p->s->obs_y[i] * sqrt(p->s->obs_w[i]));
     free(jac);
     if (!ok) {
         pe_diag_add(w, 0, 0, 0, "The model has no finite value at these estimates.");
         return false;
     }
     out->df = m - out->rank;
-    if (out->df > 0) out->s2 = sse / out->df;
+    const PeObjective o = p->m->objective;
+    if (out->df > 0) out->s2 = o == PE_GAMMA ? 1 / pe_lik_scatter(o, sse / out->df) : sse / out->df;
+    if (sqrt(sse) > 1e-10 * size) {
+        out->loglik = pe_lik_log(o, sse, p->s->obs_y, p->s->obs_w, m);
+        out->aicc = pe_aicc(out->loglik, out->nlik, m);
+    }
     out->cond = out->rank < n ? INFINITY : s[0] / s[n - 1];
 
     if (out->rank < n) {
@@ -191,6 +201,17 @@ bool pe_stats_build(const PeProblem *p, const f64 *x, const f64 *lo, const f64 *
         }
     }
     out->intervals_ok = true;
+    if (sse > 0) {
+        /* The sum of squares over the variance is chi-square for the normal and the lognormal, and
+         * close to it for the gamma. Its limits give those of the scatter. */
+        const f64 one = pe_lik_scatter(o, sse / (2 * pe_gamma_quantile(0.5 + level / 2, out->df / 2)));
+        const f64 two = pe_lik_scatter(o, sse / (2 * pe_gamma_quantile(0.5 - level / 2, out->df / 2)));
+        const f64 k = out->scatter = pe_lik_scatter(o, sse / m);
+        out->scatter_lo = fmin(one, two);
+        out->scatter_hi = fmax(one, two);
+        if (o == PE_GAMMA) out->scatter_se = 1 / sqrt(m * (k > 1e6 ? 1 / (2 * k * k) : pe_trigamma(k) - 1 / k));
+        else out->scatter_se = k / sqrt(2.0 * m);
+    }
     if (out->cond > 1e6 && n > 1) {
         bool pair[N] = {false};
         char names[110];
@@ -219,7 +240,7 @@ bool pe_band(const PeProblem *p, const f64 *free_values, const PeStats *s, f64 l
         index[k] = pe_problem_free_index(p, k, r->run);
         in[m->ninput + k] = free_values[index[k]];
     }
-    memcpy(in, r->held, (size_t)m->ninput * sizeof *in);
+    if (m->ninput) memcpy(in, r->held, (size_t)m->ninput * sizeof *in);
     const bool bands = (ci || pi) && s && s->intervals_ok;
     const bool measured = m->sym[m->eq_sym[r->eq]].is_output;
     const f64 t = bands ? pe_t_quantile(0.5 + level / 2, s->df) : NAN;
@@ -239,8 +260,19 @@ bool pe_band(const PeProblem *p, const f64 *free_values, const PeStats *s, f64 l
         }
         if (var < 0) var = 0; /* rounding */
         if (!isfinite(var)) var = NAN;
-        if (ci) ci[i] = t * sqrt(var);
-        if (pi) pi[i] = measured && bands ? t * sqrt(var + s->s2) : NAN;
+        for (int side = 0; side < 2; side++) {
+            const f64 far = side ? t : -t, at_y = row[0];
+            f64 curve = at_y + far * sqrt(var), one = at_y + far * sqrt(var + (bands ? s->s2 : 0));
+            if (measured && pe_objective_relative(m->objective)) { /* on the scale of log(y), so both stay above 0 */
+                const f64 v = at_y > 0 ? var / (at_y * at_y) : NAN;
+                curve = at_y * exp(far * sqrt(v));
+                one = at_y * exp(far * sqrt(v + (bands ? s->s2 : 0)));
+                if (m->objective == PE_GAMMA && bands && isfinite(v)) /* a wider gamma, with a tail for few data */
+                    one = pe_lik_quantile(PE_GAMMA, 0.5 * erfc(-far / sqrt(2)), at_y, 1 / (v + s->s2));
+            }
+            if (ci) ci[2 * i + side] = curve;
+            if (pi) pi[2 * i + side] = measured && bands ? one : NAN;
+        }
     }
     free(in);
     return true;

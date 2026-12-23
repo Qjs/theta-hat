@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/bootstrap.h"
+#include "core/compare.h"
 #include "core/fit.h"
 #include "core/stats.h"
 #include "q_util.h"
@@ -39,7 +41,13 @@ void pe_session_params_changed(PeSession *s, bool bounds_changed);
 bool pe_session_can_fit(const PeSession *s, const char **why_not);
 bool pe_session_fit(PeSession *s, const PeFitOptions *o); /* false: see the view's note */
 void pe_session_tick(PeSession *s, f64 budget_ms);        /* advances a running fit by at least one step */
-void pe_session_cancel(PeSession *s);
+void pe_session_cancel(PeSession *s); /* the bootstrap when one is running, or else the fit */
+/* Refit many data sets drawn from this one, after a fit with sound intervals. pe_session_tick
+ * advances it. False: see the view's boot_note. */
+bool pe_session_bootstrap(PeSession *s, const PeBootOptions *o);
+
+/* Every sound fit joins the comparison by itself. Any change to the data empties it. */
+void pe_session_compare_remove(PeSession *s, int i); /* by position; a negative i removes all */
 
 /* Read-only; valid until the next call that changes the session. Pointers are NULL when there is
  * nothing current to show. */
@@ -60,6 +68,14 @@ typedef struct {
     f64 sse, level;
     const f64 *params;                     /* free vector */
     const PeStats *stats;
+    bool boot_running;
+    int boot_done, boot_refits;     /* progress while running */
+    const PeBootResult *boot;       /* finished, at the view's level */
+    const PeDiags *boot_warnings;
+    const char *boot_note;          /* why there is none; may be empty */
+    const PeComparison *compared;   /* sound fits of these data, also of earlier models; never NULL */
+    int compared_id;                /* the current fit's id in it, or -1 */
+    const char *compared_note;      /* why the current fit is not in it; may be empty */
 } PeView;
 void pe_session_view(const PeSession *s, PeView *v);
 

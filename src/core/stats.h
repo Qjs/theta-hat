@@ -14,6 +14,11 @@ typedef struct {
     f64 cond; /* of the scaled Jacobian; infinite when rank < nfree */
     /* By free parameter; NULL when intervals_ok is false. cov and corr are nfree x nfree. */
     f64 *se, *lo, *hi, *cov, *corr;
+    /* Log-likelihood at the estimates, and AICc from it, counting the scatter as a parameter. NaN when
+     * the curve goes through every measurement or there are too few of them. */
+    f64 loglik, aicc;
+    int nlik; /* parameters counted */
+    f64 scatter, scatter_se, scatter_lo, scatter_hi; /* see core/likelihood.h; NaN without intervals */
     bool intervals_ok;
     char why_not[320];
 } PeStats;
@@ -33,8 +38,8 @@ typedef struct {
     int n;
 } PeBandRequest;
 
-/* x and y have n entries. ci and pi get half-widths at the given level: ci for the curve itself, pi
- * for one new measurement of weight 1 in this run, only where the equation is measured. sens is
+/* x and y have n entries. ci and pi get the lower and upper limit for each at the given level, so 2n
+ * entries: ci for the curve itself, pi for one new measurement of weight 1 in this run, only where the equation is measured. sens is
  * n x nfree and holds parameter * dy/dparameter. Any output may be NULL. Values that do not exist
  * are NaN. s may be NULL when ci and pi are. Returns false for a bad request or no memory. */
 bool pe_band(const PeProblem *p, const f64 *free, const PeStats *s, f64 level, const PeBandRequest *r, f64 *x,

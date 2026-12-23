@@ -1,4 +1,5 @@
 #include "plot/chart.h"
+#include "core/likelihood.h"
 #include "q_util.h"
 #include "ui/theme.h"
 
@@ -17,7 +18,7 @@ static struct {
     int picked;
     int n, total;
     PeSeries series[MAX_SERIES];
-    f64 px[MAX_SERIES][POINTS], py[MAX_SERIES][POINTS], ci[MAX_SERIES][POINTS], pi[MAX_SERIES][POINTS];
+    f64 px[MAX_SERIES][POINTS], py[MAX_SERIES][POINTS], ci[MAX_SERIES][2 * POINTS], pi[MAX_SERIES][2 * POINTS];
     f64 *sens; /* POINTS x nfree */
     f64 *yhat; /* by measurement; NULL when it cannot be computed */
     f64 *obs_x, *obs_y;
@@ -121,11 +122,11 @@ static ImPlotSpec_c marker_style(int i, int all) {
 }
 
 /* A band, leaving gaps where it does not exist. */
-static void band(const char *label, int i, const f64 *half, f32 alpha) {
+static void band(const char *label, int i, const f64 *limits, f32 alpha) {
     f64 lo[POINTS], hi[POINTS];
     for (int k = 0; k < POINTS; k++) {
-        lo[k] = plot.py[i][k] - half[k];
-        hi[k] = plot.py[i][k] + half[k];
+        lo[k] = limits[2 * k];
+        hi[k] = limits[2 * k + 1];
     }
     ImPlotSpec_c s = style(i);
     s.FillColor.w = alpha; /* FillAlpha would be applied twice */
@@ -253,7 +254,7 @@ static void draw_residuals(const PeView *v, const PeChart *c, f32 height, bool i
     const PeDataset *d = v->data;
     const bool weighted = m->weight_column >= 0;
     if (!plot.yhat || !plot.obs_x || !plot.obs_y || !plot.obs) return;
-    if (!begin_plot(x < 0 ? "Predicted value" : pe_input_name(m, x), weighted ? "Weighted residual" : "Residual",
+    if (!begin_plot(x < 0 ? "Predicted value" : pe_input_name(m, x), weighted ? "Weighted residual" : pe_objective_relative(m->objective) ? "Relative residual" : "Residual",
                     d->nrun > 1 && d->nrun <= MAX_SERIES, height))
         return;
     const f64 zero = 0;
@@ -270,7 +271,7 @@ static void draw_residuals(const PeView *v, const PeChart *c, f32 height, bool i
             const int row = d->obs_row[o];
             if (d->obs_eq[o] != eq || (groups > 1 && d->row_run[row] != r)) continue;
             plot.obs_x[n] = x < 0 ? plot.yhat[o] : d->in[row * d->ninput + x];
-            plot.obs_y[n] = (d->obs_y[o] - plot.yhat[o]) * sqrt(d->obs_w[o]);
+            plot.obs_y[n] = pe_plot_residual(m->objective, d->obs_y[o], plot.yhat[o]) * sqrt(d->obs_w[o]);
             plot.obs[n++] = o;
         }
         char label[120];

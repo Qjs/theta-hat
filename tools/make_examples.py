@@ -37,3 +37,7 @@ for temp, start, end in ((56, 7.0, 30), (58, 7.4, 16), (60, 7.8, 8), (62, 8.1, 4
         t = end * i / 5
         rows.append((f"{temp}C", temp, round(t, 3), round(start - t / d + rng.gauss(0, 0.12), 2)))
 write("heat-inactivation", ["run", "temp", "time", "log_count"], rows)
+
+# Its own seed, so that the files above stay as they are.
+rng = random.Random(20261224)
+write("time-to-failure", ["endurance"], [(round(rng.gammavariate(2.5, 2400 / 2.5)),) for _ in range(120)])

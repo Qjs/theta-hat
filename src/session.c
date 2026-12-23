@@ -1,4 +1,5 @@
 #include "session.h"
+#include "core/likelihood.h"
 #include "examples.h"
 #include "q_util.h"
 #include "sym/sym.h"
@@ -37,6 +38,15 @@ struct PeSession {
     PeStats stats;
     bool has_stats;
     char note[320], why[160];
+
+    PeBoot *boot; /* running, or finished when boot_done */
+    bool boot_done;
+    PeDiags boot_warnings;
+    char boot_note[320];
+
+    PeComparison compared;
+    int compared_id;
+    char compared_note[320];
 };
 
 /* ---- parameters by name ------------------------------------------------------- */
@@ -86,14 +96,31 @@ static void make_rows(PeSession *s) {
 
 static PeProblem problem(const PeSession *s) { return (PeProblem){&s->model, &s->tape, &s->data}; }
 
+static void drop_boot(PeSession *s) {
+    pe_boot_free(s->boot);
+    s->boot = NULL;
+    s->boot_done = false;
+    s->boot_note[0] = 0;
+    pe_diag_clear(&s->boot_warnings);
+}
+
 static void drop_result(PeSession *s) {
     s->version++;
+    drop_boot(s);
     free(s->params);
     s->params = s->lo = s->hi = NULL;
     if (s->has_stats) pe_stats_free(&s->stats);
     s->has_stats = false;
+    s->compared_id = -1; /* the comparison itself stays: its fits are of earlier models */
+    s->compared_note[0] = 0;
     pe_diag_clear(&s->warnings);
     s->note[0] = 0;
+}
+
+static void forget_comparison(PeSession *s) {
+    pe_compare_clear(&s->compared);
+    s->compared_id = -1;
+    s->compared_note[0] = 0;
 }
 
 /* The model, data or bounds changed: nothing computed before still holds. */
@@ -178,6 +205,7 @@ PeSession *pe_session_new(void) {
 void pe_session_free(PeSession *s) {
     if (!s) return;
     invalidate(s);
+    forget_comparison(s);
     unload_model(s);
     pe_table_free(&s->table);
     free(s->kept);
@@ -205,12 +233,14 @@ const char *pe_session_text(const PeSession *s) { return s->text ? s->text : "";
 bool pe_session_import(PeSession *s, const PeRawTable *files, const char *const *names, int n, const PeImportOptions *o,
                        PeDiags *d) {
     if (!pe_table_import(&s->table, files, names, n, o, d)) return false;
+    forget_comparison(s);
     rebuild(s);
     return true;
 }
 
 void pe_session_clear_table(PeSession *s) {
     pe_table_free(&s->table);
+    forget_comparison(s);
     rebuild(s);
 }
 
@@ -219,6 +249,7 @@ bool pe_session_edit_cell(PeSession *s, int row, int col, const char *text) {
     if (!strcmp(pe_table_text(&s->table, row, col), text)) return true;
     if (!pe_table_set_cell(&s->table, row, col, text)) return false;
     invalidate(s);
+    forget_comparison(s);
     rebind(s);
     return true;
 }
@@ -227,6 +258,7 @@ int pe_session_add_row(PeSession *s) {
     const int row = pe_table_add_row(&s->table);
     if (row < 0) return -1;
     invalidate(s);
+    forget_comparison(s);
     rebind(s);
     return row;
 }
@@ -234,12 +266,14 @@ int pe_session_add_row(PeSession *s) {
 bool pe_session_delete_row(PeSession *s, int row) {
     if (!pe_table_delete_row(&s->table, row)) return false;
     invalidate(s);
+    forget_comparison(s);
     rebind(s);
     return true;
 }
 
 bool pe_session_add_column(PeSession *s, const char *name) {
     if (!pe_table_add_column(&s->table, name)) return false;
+    forget_comparison(s);
     rebuild(s);
     return true;
 }
@@ -263,11 +297,23 @@ static void build_stats(PeSession *s) {
     s->has_stats = pe_stats_build(&p, s->params, s->lo, s->hi, s->sse, s->level, &s->stats, &s->warnings);
 }
 
+static void finish_boot(PeSession *s) {
+    pe_diag_clear(&s->boot_warnings);
+    s->version++;
+    s->boot_done = pe_boot_summarise(s->boot, s->level, &s->boot_warnings);
+    if (s->boot_done) return;
+    char why[sizeof s->boot_note];
+    snprintf(why, sizeof why, "%s", s->boot_warnings.items[s->boot_warnings.n - 1].msg);
+    drop_boot(s);
+    strcpy(s->boot_note, why);
+}
+
 void pe_session_set_level(PeSession *s, f64 level) {
     if (!(level > 0 && level < 1) || level == s->level) return;
     s->level = level;
     s->version++;
     if (s->has_stats) build_stats(s);
+    if (s->boot_done) finish_boot(s);
 }
 
 bool pe_session_can_fit(const PeSession *s, const char **why_not) {
@@ -360,9 +406,16 @@ static void take_result(PeSession *s) {
         char where[80] = "one row";
         if (bad >= 0) pe_table_where(&s->table, s->data.obs_row[bad], where, sizeof where);
         const char *name = bad >= 0 ? s->model.sym[s->model.eq_sym[s->data.obs_eq[bad]]].name : "the model";
-        snprintf(s->note, sizeof s->note,
-                 "With these start values, %s or its slope has no finite value at %s. Change the start values, then fit again.",
-                 name, where);
+        const PeObjective o = s->model.objective;
+        if (pe_objective_relative(o))
+            snprintf(s->note, sizeof s->note,
+                     "With these start values, %s is not above 0 at %s, or its slope has no finite value there. The %s objective needs "
+                     "predictions above 0. Change the start values, then fit again.",
+                     name, where, pe_objective_name(o));
+        else
+            snprintf(s->note, sizeof s->note,
+                     "With these start values, %s or its slope has no finite value at %s. Change the start values, then fit again.",
+                     name, where);
     } else {
         s->version++;
         s->params = malloc((size_t)n * 3 * sizeof *s->params);
@@ -403,20 +456,52 @@ static void take_result(PeSession *s) {
                  "start values.",
                  steps);
     if (s->status == PE_FIT_CONVERGED || s->status == PE_FIT_RANK_DEFICIENT) build_stats(s);
+    if (s->has_stats)
+        s->compared_id = pe_compare_add(&s->compared, pe_session_text(s), &p, s->params, &s->stats, s->compared_note, sizeof s->compared_note);
 }
 
+bool pe_session_bootstrap(PeSession *s, const PeBootOptions *o) {
+    if (s->boot) s->version++; /* the old one goes */
+    drop_boot(s);
+    if (!s->params) {
+        snprintf(s->boot_note, sizeof s->boot_note, "%s", s->fit ? "Wait for the fit." : "Fit the model first.");
+        return false;
+    }
+    const PeProblem p = problem(s);
+    PeDiags d;
+    pe_diag_clear(&d);
+    s->boot = pe_boot_begin(&p, s->params, s->lo, s->hi, s->has_stats ? &s->stats : NULL, o, &d);
+    if (!s->boot) snprintf(s->boot_note, sizeof s->boot_note, "%s", d.items[0].msg);
+    return s->boot != NULL;
+}
+
+static bool out_of_time(clock_t begin, f64 budget_ms) { return (f64)(clock() - begin) * 1000 / CLOCKS_PER_SEC >= budget_ms; }
+
 void pe_session_tick(PeSession *s, f64 budget_ms) {
-    if (!s->fit) return;
     const clock_t begin = clock();
+    if (s->boot && !s->boot_done) {
+        bool ended;
+        do {
+            ended = pe_boot_step(s->boot, 1);
+        } while (!ended && !out_of_time(begin, budget_ms));
+        if (ended) finish_boot(s);
+        return;
+    }
+    if (!s->fit) return;
     do {
         s->status = pe_fit_step(s->fit, 1);
-    } while (s->status == PE_FIT_RUNNING && (f64)(clock() - begin) * 1000 / CLOCKS_PER_SEC < budget_ms);
+    } while (s->status == PE_FIT_RUNNING && !out_of_time(begin, budget_ms));
     s->iterations = pe_fit_iterations(s->fit);
     s->sse = pe_fit_sse(s->fit);
     if (s->status != PE_FIT_RUNNING) take_result(s);
 }
 
 void pe_session_cancel(PeSession *s) {
+    if (s->boot && !s->boot_done) {
+        drop_boot(s);
+        snprintf(s->boot_note, sizeof s->boot_note, "Cancelled.");
+        return;
+    }
     if (!s->fit) return;
     pe_fit_free(s->fit);
     s->fit = NULL;
@@ -424,8 +509,22 @@ void pe_session_cancel(PeSession *s) {
     snprintf(s->note, sizeof s->note, "Cancelled.");
 }
 
+void pe_session_compare_remove(PeSession *s, int i) {
+    if (i >= s->compared.n) return;
+    s->version++;
+    if (i < 0) {
+        forget_comparison(s);
+        return;
+    }
+    if (s->compared.fit[i].id == s->compared_id) s->compared_id = -1;
+    pe_compare_remove(&s->compared, i);
+}
+
 void pe_session_view(const PeSession *s, PeView *v) {
     memset(v, 0, sizeof *v);
+    v->compared = &s->compared;
+    v->compared_id = s->compared_id;
+    v->compared_note = s->compared_note;
     v->version = s->version;
     v->model = s->compiled ? &s->model : NULL;
     v->tape = s->compiled ? &s->tape : NULL;
@@ -444,6 +543,13 @@ void pe_session_view(const PeSession *s, PeView *v) {
     v->level = s->level;
     v->params = s->params;
     v->stats = s->has_stats ? &s->stats : NULL;
+    const PeBootResult *b = s->boot ? pe_boot_result(s->boot) : NULL;
+    v->boot_running = b && !s->boot_done;
+    v->boot_done = b ? b->done : 0;
+    v->boot_refits = b ? b->refits : 0;
+    v->boot = s->boot_done ? b : NULL;
+    v->boot_warnings = &s->boot_warnings;
+    v->boot_note = s->boot_note;
 }
 
 void pe_session_break_tape(PeSession *s) {

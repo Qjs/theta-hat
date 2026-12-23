@@ -55,44 +55,67 @@ static void rule(f32 x, f32 width, f32 thick) {
     igDummy((ImVec2_c){width, 1});
 }
 
-/* Three columns between thin rules, with the plus-minus signs under each other. */
+enum { COLUMNS = 6 };
+
+/* Columns between thin rules, with the plus-minus signs under each other. After a bootstrap its
+ * answers stand beside those of the fit. */
 static void results_report(const PeView *v) {
     const PeProblem p = {v->model, v->tape, v->data};
     const int n = pe_problem_nfree(&p);
     const bool sound = v->stats && v->stats->intervals_ok;
-    const f32 gap = 2 * igGetFontSize();
-    char level[40];
-    snprintf(level, sizeof level, "%g%% CI (lower, upper)", v->level * 100);
-    const char *const titles[] = {"Parameter", sound ? "Estimate ± SE" : "Value reached", sound ? level : ""};
-    PeReportRow r;
-    f32 names = width_of(titles[0], NULL), value = 0, error = 0, interval = width_of(titles[2], NULL);
-    for (int i = 0; i < n; i++) {
-        pe_report_row(v, i, &r);
-        const char *sign = strstr(r.estimate, " ±");
-        names = MAX(names, width_of(r.label, NULL));
-        value = MAX(value, width_of(r.estimate, sign));
-        if (sign) error = MAX(error, width_of(sign, NULL));
-        interval = MAX(interval, width_of(r.interval, NULL));
+    const int columns = v->boot ? COLUMNS : sound ? 3 : 2;
+    const f32 gap = (v->boot ? 1.4f : 2) * igGetFontSize();
+    char level[40], again[40];
+    snprintf(level, sizeof level, v->boot ? "%g%% CI" : "%g%% CI (lower, upper)", v->level * 100);
+    snprintf(again, sizeof again, "%g%% CI", v->level * 100);
+    const char *const titles[COLUMNS] = {"Parameter", sound ? "Estimate ± SE" : "Value reached", level, "Corrected ± SE", again, "Width change"};
+    f32 value[COLUMNS] = {0}, width[COLUMNS], x[COLUMNS]; /* value: the part before a plus-minus sign */
+    for (int pass = 0; pass < 2; pass++) {
+        f32 rest[COLUMNS] = {0};
+        if (pass == 1) {
+            const f32 left = igGetCursorScreenPos().x, total = x[columns - 1] + width[columns - 1] - igGetCursorPosX();
+            if (v->boot) {
+                igDummy((ImVec2_c){1, igGetFontSize()});
+                igSameLine(x[1], 0);
+                igTextColored(ui_color(UI_DIM), "From the fit");
+                igSameLine(x[3], 0);
+                igTextColored(ui_color(UI_DIM), "From the bootstrap");
+            }
+            rule(left, total, 1.5f);
+            for (int c = 0; c < columns; c++) {
+                if (c) igSameLine(x[c], 0);
+                igTextUnformatted(titles[c], NULL);
+            }
+            rule(left, total, 1);
+        }
+        for (int i = 0; i <= n; i++) { /* the last: the scatter, where the objective estimates it */
+            PeReportRow r;
+            PeReportBoot b = {"-", "-", "-"};
+            if (i < n) pe_report_row(v, i, &r);
+            else if (!pe_report_scatter_row(v, &r)) break;
+            if (v->boot && i < n) pe_report_boot_row(v, i, &b);
+            const char *const cells[COLUMNS] = {r.label, r.estimate, r.interval, b.estimate, b.interval, b.change};
+            for (int c = 0; c < columns; c++) {
+                const bool lined_up = c == 1 || c == 3;
+                const char *sign = lined_up ? strstr(cells[c], " ±") : NULL;
+                const f32 before = lined_up ? width_of(cells[c], sign) : 0;
+                if (pass == 0) {
+                    value[c] = MAX(value[c], before);
+                    rest[c] = MAX(rest[c], lined_up ? sign ? width_of(sign, NULL) : 0 : width_of(cells[c], NULL));
+                } else {
+                    if (c) igSameLine(x[c] + value[c] - before, 0);
+                    igTextUnformatted(cells[c], NULL);
+                }
+            }
+        }
+        f32 at = igGetCursorPosX();
+        for (int c = 0; c < columns && pass == 0; c++) {
+            width[c] = MAX(value[c] + rest[c], width_of(titles[c], NULL));
+            x[c] = at;
+            at += width[c] + gap;
+        }
     }
-    const f32 x = igGetCursorPosX(), middle = x + names + gap, last = middle + MAX(value + error, width_of(titles[1], NULL)) + gap;
-    const f32 left = igGetCursorScreenPos().x, width = last + interval - x;
-    rule(left, width, 1.5f);
-    igTextUnformatted(titles[0], NULL);
-    igSameLine(middle, 0);
-    igTextUnformatted(titles[1], NULL);
-    igSameLine(last, 0);
-    igTextUnformatted(titles[2], NULL);
-    rule(left, width, 1);
-    for (int i = 0; i < n; i++) {
-        pe_report_row(v, i, &r);
-        const char *sign = strstr(r.estimate, " ±");
-        igTextUnformatted(r.label, NULL);
-        igSameLine(middle + value - width_of(r.estimate, sign), 0);
-        igTextUnformatted(r.estimate, NULL);
-        igSameLine(last, 0);
-        igTextUnformatted(r.interval, NULL);
-    }
-    rule(left, width, 1.5f);
+    rule(igGetCursorScreenPos().x, x[columns - 1] + width[columns - 1] - igGetCursorPosX(), 1.5f);
 }
 
 static void save_or_copy(const PeSession *s, bool copy) {

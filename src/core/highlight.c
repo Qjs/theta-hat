@@ -31,8 +31,11 @@ static int word_style(const char *word, const PeModel *m) {
 
 int pe_highlight(const char *src, int len, const PeModel *m, PeSpan *out, int cap) {
     int n = 0;
+    bool after_objective = false;
     for (int i = 0; i < len && n < cap;) {
         const int start = i;
+        const bool objective = after_objective;
+        if (src[i] != ' ' && src[i] != '\t') after_objective = false;
         int style = -1;
         if (src[i] == '#') {
             while (i < len && src[i] != '\n') i++;
@@ -45,6 +48,8 @@ int pe_highlight(const char *src, int len, const PeModel *m, PeSpan *out, int ca
                 memcpy(word, src + start, (size_t)size);
                 word[size] = 0;
                 style = word_style(word, m);
+                if (objective && pe_objective_known(word)) style = PE_HL_KEYWORD;
+                after_objective = !strcmp(word, "objective");
             }
         } else {
             const int number = (int)pe_number_length(src + i, (size_t)(len - i), '.');

@@ -105,3 +105,28 @@ int pe_plot_series(const PeDataset *d, const PeModel *m, int eq, int input, PeSe
     }
     return n;
 }
+
+bool pe_histogram(const f64 *v, int n, PeHistogram *h) {
+    *h = (PeHistogram){0};
+    if (n < 2 || !(v[n - 1] > v[0])) return false;
+    const f64 q1 = v[n / 4], q3 = v[(int)(0.75 * (n - 1))], half = q3 - q1;
+    int first = 0, last = n - 1;
+    if (half > 0) {
+        while (v[first] < q1 - 4 * half) first++;
+        while (v[last] > q3 + 4 * half) last--;
+    }
+    /* The width of Freedman and Diaconis: narrower for more values, and not set by the extremes. */
+    const f64 range = v[last] - v[first], width = 2 * half / cbrt(n);
+    h->bins = width > 0 ? (int)CLAMP(ceil(range / width), 8.0, (f64)PE_MOST_BINS) : 8;
+    h->from = v[first];
+    h->width = range / h->bins * (1 + 1e-12);
+    h->outside = n - (last - first + 1);
+    for (int i = first; i <= last; i++) {
+        const int k = MIN((int)((v[i] - h->from) / h->width), h->bins - 1);
+        h->count[k]++;
+        h->most = MAX(h->most, h->count[k]);
+    }
+    return true;
+}
+
+f64 pe_plot_residual(PeObjective o, f64 y, f64 m) { return o == PE_LOGNORMAL ? log(y / m) : o == PE_GAMMA ? (y - m) / m : y - m; }

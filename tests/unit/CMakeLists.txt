@@ -14,6 +14,8 @@ add_executable(pe_tests
     test_fit.c
     test_nist.c
     test_stats.c
+    test_bootstrap.c
+    test_likelihood.c
     test_session.c
     test_examples.c
     test_highlight.c
@@ -58,6 +60,26 @@ else()
     foreach(kind line decay)
         add_test(NAME pe.coverage.${kind} COMMAND pe_slow_coverage ${kind})
         set_tests_properties(pe.coverage.${kind} PROPERTIES LABELS slow)
+    endforeach()
+
+    add_executable(pe_slow_likelihood slow_likelihood.c helpers.c nist.c)
+    pe_set_warnings(pe_slow_likelihood)
+    target_include_directories(pe_slow_likelihood PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_definitions(pe_slow_likelihood PRIVATE PE_TEST_DATA="${CMAKE_SOURCE_DIR}/tests/data")
+    target_link_libraries(pe_slow_likelihood PRIVATE pe_sym pe_core unity::framework)
+    foreach(kind normal lognormal gamma)
+        add_test(NAME pe.likelihood.${kind} COMMAND pe_slow_likelihood ${kind})
+        set_tests_properties(pe.likelihood.${kind} PROPERTIES LABELS slow)
+    endforeach()
+
+    add_executable(pe_slow_bootstrap slow_bootstrap.c helpers.c nist.c)
+    pe_set_warnings(pe_slow_bootstrap)
+    target_include_directories(pe_slow_bootstrap PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_definitions(pe_slow_bootstrap PRIVATE PE_TEST_DATA="${CMAKE_SOURCE_DIR}/tests/data")
+    target_link_libraries(pe_slow_bootstrap PRIVATE pe_sym pe_core unity::framework)
+    foreach(kind line curved)
+        add_test(NAME pe.bootstrap.${kind} COMMAND pe_slow_bootstrap ${kind})
+        set_tests_properties(pe.bootstrap.${kind} PROPERTIES LABELS slow)
     endforeach()
 
     # The same tests with memory and undefined-behaviour checks. Our sources are compiled again;

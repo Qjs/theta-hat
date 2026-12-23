@@ -24,6 +24,9 @@ typedef struct {
     int line, col, len;
 } PeNode;
 
+typedef enum { PE_LEAST_SQUARES, PE_NORMAL, PE_LOGNORMAL, PE_GAMMA } PeObjective;
+/* Is this the name of an objective, such as gamma? Not reserved: these may also name a parameter. */
+bool pe_objective_known(const char *word);
 typedef enum { PE_ST_EQUATION, PE_ST_FIXED, PE_ST_PER_RUN, PE_ST_OBJECTIVE } PeStatementKind;
 
 typedef struct {
@@ -31,6 +34,7 @@ typedef struct {
     int name;        /* -1 for the objective */
     int node;        /* -1 when there is no expression */
     int weight_name; /* objective only, -1 when unweighted */
+    PeObjective objective;
     int line, col, len;
 } PeStatement;
 

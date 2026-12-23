@@ -137,7 +137,7 @@ static void test_help_lists_exactly_the_functions(void) {
 }
 
 static void test_help_promises_nothing_missing(void) {
-    static const char *later[] = {"likelihood", "lognormal", "poisson", "/dt", "ODE", "differential", "bootstrap", "time-varying", "`", "**"};
+    static const char *later[] = {"poisson", "censored", "/dt", "ODE", "differential", "time-varying", "`", "**"};
     for (int i = 0; i < ARRAY_LEN(later); i++) {
         const char *in = strstr(LANG, later[i]);
         while (in && !strcmp(later[i], "`") && (in[1] == '`' || in[-1] == '`')) in = strstr(in + 1, "`");

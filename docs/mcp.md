@@ -72,6 +72,8 @@ Parameters: estimate ± standard error (95% CI)
   A = 4.012 ± 0.071  (3.860, 4.164)
   k = 0.470 ± 0.022  (0.423, 0.518)
   B = 0.940 ± 0.051  (0.830, 1.049)
+
+Log-likelihood 19.839, AICc -28.344, counting 4 parameters with the size of the scatter
 Sum of squares 0.0964603, 14 degrees of freedom, residual standard deviation 0.0830062.
 Graph: y against x, 1 curve. 95% pointwise bands. Darker: the curve itself. Lighter: one new measurement.
 Data read: 17 rows

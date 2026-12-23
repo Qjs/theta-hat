@@ -1,5 +1,7 @@
 #include "ui/plots.h"
 #include "plot/chart.h"
+#include "plot/refits.h"
+#include "plot/spread.h"
 #include "q_util.h"
 #include "report.h"
 #include "ui/math.h"
@@ -10,13 +12,13 @@
 #include <stdlib.h>
 #include <string.h>
 
-typedef enum { TAB_NONE, TAB_FIT, TAB_EQUATIONS, TAB_RESIDUALS, TAB_SENSITIVITY } Tab;
+typedef enum { TAB_NONE, TAB_FIT, TAB_EQUATIONS, TAB_RESIDUALS, TAB_SENSITIVITY, TAB_COMPARE } Tab;
 
 /* What the user chose, by name so that it survives edits to the model. */
 typedef struct {
     char eq[PE_NAME_CAP], x[PE_NAME_CAP];
 } Choice;
-static Choice choice[TAB_SENSITIVITY + 1];
+static Choice choice[TAB_COMPARE + 1];
 static bool show_ci = true, show_pi = true;
 static bool show_pi_weighted; /* off: weight 1 is often far from the weights in the data */
 static int sens_series;
@@ -142,7 +144,7 @@ static int choose_equation(const PeModel *m, Tab tab, const char *label) {
         for (int e = 0; e < m->neq; e++) {
             const bool measured = pe_equation_measured(m, e);
             if (measured != (pass == 0)) continue;
-            if ((tab == TAB_FIT || tab == TAB_RESIDUALS) && !measured) continue;
+            if ((tab == TAB_FIT || tab == TAB_RESIDUALS || tab == TAB_COMPARE) && !measured) continue;
             if (tab == TAB_EQUATIONS && measured) continue;
             names[n] = pe_equation_name(m, e);
             slots[n] = e;
@@ -209,6 +211,13 @@ static void curves_tab(PeSession *s, PeView *v, Tab tab) {
         return;
     }
     const int x = choose_x(m, tab, eq);
+    if (x < 0 && tab == TAB_FIT) {
+        end_choices();
+        ui_text(UI_DIM, "This equation uses no input column, so its measurements are shown as a histogram, with every fit in the Compare tab.");
+        plotted_equations(v, eq);
+        pe_spread_draw(v, eq);
+        return;
+    }
     const bool bands = v->stats && v->stats->intervals_ok, measured = pe_equation_measured(m, eq), weighted = m->weight_column >= 0;
     if (bands) {
         choose_level(s, v);
@@ -225,6 +234,7 @@ static void curves_tab(PeSession *s, PeView *v, Tab tab) {
     end_choices();
     if (x < 0) {
         ui_text(UI_DIM, "This equation uses no input column, so there is no axis to draw it against.");
+        plotted_equations(v, eq);
         return;
     }
     const bool pi = measured && (weighted ? show_pi_weighted : show_pi);
@@ -258,8 +268,10 @@ static void residuals_tab(const PeView *v) {
         return;
     }
     const bool weighted = m->weight_column >= 0;
-    ui_text(UI_DIM, weighted ? "(Measured minus predicted) times the square root of the weight. A good model leaves no pattern."
-                             : "Measured minus predicted. A good model leaves no pattern.");
+    ui_text(UI_DIM, weighted                      ? "(Measured minus predicted) times the square root of the weight. A good model leaves no pattern."
+                    : m->objective == PE_LOGNORMAL ? "The logarithm of measured over predicted. A good model leaves no pattern."
+                    : m->objective == PE_GAMMA     ? "Measured minus predicted, over predicted. A good model leaves no pattern."
+                                                   : "Measured minus predicted. A good model leaves no pattern.");
     pe_chart_draw(v, &c, plot_height(), true);
 }
 
@@ -290,6 +302,138 @@ static void sensitivity_tab(const PeView *v) {
         return;
     }
     pe_chart_draw(v, &c, plot_height(), true);
+}
+
+static void bootstrap_tab(PeSession *s, PeView *v) {
+    static int method, amount = 1, seed = 1;
+    const bool fitted = v->model->objective != PE_LEAST_SQUARES; /* the objective names a distribution to draw from */
+    const char *const methods[] = {fitted ? "Fitted distribution" : "Residuals", "Rows", "Whole runs"};
+    static const char *const amounts[] = {"500", "2,000", "10,000"};
+    static const int refits[] = {500, 2000, 10000};
+    if (!v->params || !v->stats || !v->stats->intervals_ok) {
+        ui_text(UI_DIM, !v->params ? "Fit the model first. The bootstrap then refits many data sets drawn from yours, to check the intervals."
+                                   : "The bootstrap needs a fit with standard errors. See the message under Status.");
+        return;
+    }
+    if (v->boot_running) {
+        char text[80];
+        snprintf(text, sizeof text, "%d of %d refits", v->boot_done, v->boot_refits);
+        if (igButton("Cancel", (ImVec2_c){0, 0})) pe_session_cancel(s);
+        ui_same_line();
+        igProgressBar((f32)v->boot_done / (f32)MAX(v->boot_refits, 1), (ImVec2_c){-1, 0}, text);
+        return;
+    }
+    const int ways = v->data->nrun > 1 ? 3 : 2;
+    method = MIN(method, ways - 1);
+    combo("Draw", methods, ways, &method, 10.5f);
+    igSetItemTooltip("%s%s", fitted ? "Fitted distribution: new measurements come from the distribution of your objective.\n"
+                                    : "Residuals: the errors are independent and equally large.\n",
+                           "Rows: the rows are independent, but errors may differ in size.\n"
+                           "Whole runs: rows within a run may be related.");
+    combo("Refits", amounts, 3, &amount, 5);
+    igAlignTextToFramePadding();
+    igTextUnformatted("Seed", NULL);
+    ui_same_line();
+    igSetNextItemWidth(igGetFontSize() * 4);
+    if (igInputInt("##seed", &seed, 0, 0, 0)) seed = MAX(seed, 0);
+    igSetItemTooltip("%s", "The same seed draws the same data sets again.");
+    igSameLine(0, 16);
+    if (ui_primary_button("Bootstrap")) {
+        pe_session_bootstrap(s, &(PeBootOptions){!method && fitted ? PE_BOOT_FITTED : (PeBootMethod)method, refits[amount], (u64)seed});
+        pe_session_view(s, v);
+    }
+    if (v->boot_note[0]) ui_text(UI_WARN, v->boot_note);
+    if (!v->boot) {
+        if (!v->boot_running) ui_text(UI_DIM, "Refits many data sets drawn from yours and compares their spread with the standard errors of the fit.");
+        return;
+    }
+    char text[600];
+    for (int i = 0; i < v->boot_warnings->n; i++) ui_text(UI_WARN, v->boot_warnings->items[i].msg);
+    pe_report_boot_verdict(v, text, sizeof text);
+    ui_text(UI_TEXT, text);
+    pe_refits_draw(v);
+}
+
+enum { REMOVE_ALL = -1, REMOVE_NONE = -2 };
+
+/* The fits so far, best first. Returns the position of one to remove, or one of the above. */
+static int compared_fits(const PeView *v) {
+    static const char *const titles[] = {"Fit", "Objective", "Model", "K", "Log-likelihood", "AICc", "Difference", "Weight", ""};
+    static const char *const hints[] = {NULL, NULL, NULL,
+                                        "Parameters counted, with the size of the scatter.",
+                                        "How probable the fit makes these measurements, as a logarithm. Higher is better.",
+                                        "The log-likelihood with a charge for every parameter, corrected for few measurements. Lower is better.",
+                                        "How far the AICc is above the lowest. Below 2, the fits are about equally good.",
+                                        "The fit's share of the support, among the fits listed here.", NULL};
+    int removed = REMOVE_NONE;
+    const PeComparison *c = v->compared;
+    const f32 line = igGetTextLineHeightWithSpacing() + 6, most = fmaxf(igGetContentRegionAvail().y * 0.4f, 3 * line);
+    if (!igBeginTable("compared", ARRAY_LEN(titles), ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY,
+                      (ImVec2_c){0, fminf((f32)(c->n + 1) * line + 4, most)}, 0))
+        return removed;
+    for (int i = 0; i < ARRAY_LEN(titles); i++) igTableSetupColumn(titles[i], 0, 0, 0);
+    igTableSetupScrollFreeze(0, 1);
+    igTableNextRow(ImGuiTableRowFlags_Headers, 0);
+    for (int i = 0; i < ARRAY_LEN(titles); i++) {
+        if (!igTableSetColumnIndex(i)) continue;
+        if (i == ARRAY_LEN(titles) - 1) {
+            if (c->n > 1 && igSmallButton("Clear")) removed = REMOVE_ALL;
+            continue;
+        }
+        igTableHeader(titles[i]);
+        if (hints[i]) igSetItemTooltip("%s", hints[i]);
+    }
+    for (int i = 0; i < c->n; i++) {
+        const PeCompared *f = &c->fit[i];
+        igPushID_Int(f->id);
+        igTableNextRow(0, 0);
+        if (igTableSetColumnIndex(0)) {
+            igTextColored(ui_series_color(f->id), "%c", 'A' + f->id);
+            if (f->id == v->compared_id) {
+                ui_same_line();
+                igTextColored(ui_color(UI_DIM), "current");
+            }
+        }
+        if (igTableSetColumnIndex(1)) igTextUnformatted(pe_report_objective(f->objective), NULL);
+        if (igTableSetColumnIndex(2)) {
+            enum { SHOWN = 44 };
+            const bool cut = strlen(f->equation) > SHOWN;
+            igText("%.*s%s", SHOWN, f->equation, cut ? "..." : "");
+            if (cut) igSetItemTooltip("%s", f->equation);
+        }
+        if (igTableSetColumnIndex(3)) igText("%d", f->nlik);
+        if (igTableSetColumnIndex(4)) igText("%.2f", f->loglik);
+        if (igTableSetColumnIndex(5)) igText("%.2f", f->aicc);
+        if (igTableSetColumnIndex(6)) igText("%.2f", f->behind);
+        if (igTableSetColumnIndex(7)) igText(f->share < 0.001 ? "< 0.1%%" : "%.1f%%", 100 * f->share);
+        if (igTableSetColumnIndex(8) && igSmallButton("Remove")) removed = i;
+        igPopID();
+    }
+    igEndTable();
+    return removed;
+}
+
+static void compare_tab(PeSession *s, PeView *v) {
+    const int eq = choose_equation(v->model, TAB_COMPARE, "Output");
+    end_choices();
+    if (v->compared_note[0]) {
+        char text[400];
+        snprintf(text, sizeof text, "The current fit is not in the table. %s", v->compared_note);
+        ui_text(UI_WARN, text);
+    }
+    if (v->compared->n) {
+        char text[600];
+        pe_report_compare_verdict(v, text, sizeof text);
+        ui_text(UI_TEXT, text);
+        const int removed = compared_fits(v);
+        if (removed != REMOVE_NONE) {
+            pe_session_compare_remove(s, removed);
+            pe_session_view(s, v);
+        }
+    } else if (!v->compared_note[0]) {
+        ui_text(UI_DIM, "Each fit you make of these data is listed here, to compare equations and objectives.");
+    }
+    pe_spread_draw(v, eq);
 }
 
 enum { LONGEST = 2000 }; /* characters; a longer formula is easier to read as text */
@@ -363,6 +507,15 @@ void pe_plots_draw(PeSession *s) {
         else if (t == TAB_RESIDUALS) residuals_tab(&v);
         else if (t == TAB_SENSITIVITY) sensitivity_tab(&v);
         else curves_tab(s, &v, (Tab)t);
+        igEndTabItem();
+    }
+    if (igBeginTabItem("Compare", NULL, 0)) {
+        if (v.data) compare_tab(s, &v);
+        else ui_text(UI_DIM, v.table->ncol ? "Fits are compared here once the data match the model." : "Load data to compare fits of it here.");
+        igEndTabItem();
+    }
+    if (igBeginTabItem("Bootstrap", NULL, 0)) {
+        bootstrap_tab(s, &v);
         igEndTabItem();
     }
     if (igBeginTabItem("Derivatives", NULL, 0)) {

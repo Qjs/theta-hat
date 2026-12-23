@@ -115,7 +115,8 @@ An ODE model:
 ### Objectives
 
 - `least_squares`, optionally `weights <column>`, where weights are inverse variances up to a scale.
-- `normal`, `lognormal` and `poisson` likelihoods.
+- `normal`, `lognormal`, `gamma` and `poisson` likelihoods. The first three are least squares on transformed residuals, so one solver serves all; the size of the scatter follows from the minimum. They are words only after `objective`, since `gamma` is a common parameter name.
+- Fits of the same measurements are kept side by side and ranked by AICc, which counts the scatter as a parameter. Least squares counts as normal. A change to the data empties the comparison.
 - `loglik = <expression>`: the user's log-likelihood for one row, written with `obs`, `pred`, inputs and parameters. It is the user's job to supply a valid likelihood; the tool says so.
 - **Censored values.** `<1.0` or `>1.0` in a measured column means below or above that limit. This needs `normal` or `lognormal`, which use the probability of falling beyond the limit. Least squares refuses the data and suggests `normal`.
 
@@ -195,7 +196,7 @@ Checks happen at two points, because a file can be well formed and still not sui
 | Parametric | Likelihood objectives | Not for custom `loglik`, which has no sampler |
 
 - When run bootstrap draws a run twice, each copy has its own per-run parameters.
-- Defaults **(call)**: 2,000 replicates, 95% level, percentile intervals, with BCa available where the method allows.
+- Defaults **(call)**: 2,000 replicates, 95% level, percentile intervals, with BCa available where the method allows. As built: percentiles set wider for few data, so that a straight line gets the interval of Student's t; residuals are corrected for leverage. No BCa: in simulations these intervals held the truth 94 to 98% of the time.
 - **Prediction intervals** combine parameter uncertainty with a new draw of observation error. The label says whether they are for a new observation in an existing run. If the model has per-run parameters, predictions for a *new* run need a random-effects model, so the tool asks for their values rather than implying they are known.
 - Bands on sub-equations use the same machinery.
 - Every replicate gets its own random stream from the seed and its index, so results do not depend on the number of workers. The seed is shown and saved.

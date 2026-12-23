@@ -80,7 +80,30 @@ static void test_series_limit(void) {
     case_close(&c);
 }
 
+static void test_histogram(void) {
+    f64 v[1000];
+    PeHistogram h;
+    for (int i = 0; i < 1000; i++) v[i] = i * 0.001;
+    TEST_ASSERT_TRUE(pe_histogram(v, 1000, &h));
+    TEST_ASSERT_TRUE(h.bins >= 8 && h.bins <= PE_MOST_BINS && h.outside == 0);
+    int sum = 0;
+    for (int i = 0; i < h.bins; i++) {
+        sum += h.count[i];
+        TEST_ASSERT_INT_WITHIN(1, 1000 / h.bins, h.count[i]); /* evenly spread values make a flat top */
+    }
+    TEST_ASSERT_EQUAL_INT(1000, sum);
+    TEST_ASSERT_TRUE(h.from <= v[0] && h.from + h.bins * h.width >= v[999]);
+    v[999] = 1e6; /* one refit that ran away */
+    TEST_ASSERT_TRUE(pe_histogram(v, 1000, &h));
+    TEST_ASSERT_EQUAL_INT(1, h.outside);
+    TEST_ASSERT_TRUE(h.from + h.bins * h.width < 5);
+    for (int i = 0; i < 1000; i++) v[i] = 3;
+    TEST_ASSERT_FALSE(pe_histogram(v, 1000, &h));
+    TEST_ASSERT_FALSE(pe_histogram(v, 1, &h));
+}
+
 void suite_plotdata(void) {
+    RUN_TEST(test_histogram);
     RUN_TEST(test_series_one_input);
     RUN_TEST(test_series_split_by_other_inputs);
     RUN_TEST(test_series_split_by_run);

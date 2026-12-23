@@ -3,7 +3,7 @@ import {check} from './schema.mjs';
 
 /* ---- definitions ---------------------------------------------------------------- */
 
-export const INSTRUCTIONS = `Fits equations to measured data by least squares, with standard errors, confidence and prediction intervals.
+export const INSTRUCTIONS = `Fits equations to measured data by least squares or by maximum likelihood (normal, lognormal, gamma), with standard errors, confidence and prediction intervals.
 - Give data as a file path where you can. Retyping a table can change its digits.
 - Call check_model first. It shows how every name and column was understood. describe_format explains the model language and the data format.
 - Always pass warnings on to the user. If a result is not converged or not determined, do not present its values as estimates.
@@ -52,6 +52,8 @@ const OUTCOME = {
   estimates: list(object({name: text(), run: {type: ['string', 'null']}, value: maybe, standard_error: maybe, lower: maybe, upper: maybe}, ['name', 'value'])),
 };
 const DETAILS = {sum_of_squares: maybe, iterations: integer, degrees_of_freedom: maybe, residual_sd: maybe,
+  log_likelihood: maybe, aicc: {...maybe, description: 'Lower is better. Compare it only between fits to the same measurements.'},
+  scatter: object({name: text(), value: maybe, standard_error: maybe, lower: maybe, upper: maybe}),
   correlation: {...list(list(maybe)), description: 'Rows and columns in the order of estimates.'}};
 const result = (...parts) => object(Object.assign({}, COMMON, ...parts), ['ok', 'errors', 'warnings', 'engine_version', 'model']);
 
@@ -65,7 +67,7 @@ export const TOOLS = [
     inputSchema: object({...MODEL, data: DATA}, ['model']),
     outputSchema: result({summary: text(), inputs: names, outputs: names, sub_equations: names, fixed: list(object({name: text(), value: maybe})), ready: {type: 'boolean'}, why_not: {type: ['string', 'null']}})},
   {name: 'fit_model', title: 'Fit a model', annotations,
-    description: 'Least-squares estimates of the parameters with standard errors, intervals and correlations. Use it when the model and the start values are settled. Read status and summary first: they say whether the result can be relied on.',
+    description: 'Least-squares or maximum-likelihood estimates of the parameters with standard errors, intervals and correlations. Use it when the model and the start values are settled. Read status and summary first: they say whether the result can be relied on.',
     inputSchema: object(FIT, ['model', 'data']), outputSchema: result(OUTCOME, DETAILS)},
   {name: 'predict', title: 'Predict at new points', annotations,
     description: 'Fits the model, then gives every equation at new input values, with limits for the true curve (confidence) and for one new measurement (prediction). Use it instead of computing predictions yourself. Passing earlier estimates as starts makes it quick.',

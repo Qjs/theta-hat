@@ -1,4 +1,5 @@
 #include "core/fit.h"
+#include "core/likelihood.h"
 #include "core/linalg.h"
 #include "core/rng.h"
 #include "q_util.h"
@@ -101,17 +102,21 @@ static f64 column_length(const f64 *A, int m, int n, int j) {
     return big * sqrt(sum);
 }
 
-static f64 data_length(const PeDataset *s) {
+/* The size against which rounding in the residuals is judged. */
+static f64 data_length(const PeProblem *p) {
+    const PeDataset *s = p->s;
+    const bool relative = pe_objective_relative(p->m->objective);
     f64 sum = 0;
-    for (int i = 0; i < s->nobs; i++) sum = hypot(sum, sqrt(s->obs_w[i]) * s->obs_y[i]);
+    for (int i = 0; i < s->nobs; i++) sum = hypot(sum, sqrt(s->obs_w[i]) * (relative ? 1 : s->obs_y[i]));
     return sum;
 }
 
-int pe_scaled_svd(const PeProblem *p, const f64 *free, f64 *jac, f64 *norm, f64 *s, f64 *V) {
+int pe_scaled_svd(const PeProblem *p, const f64 *free, const f64 *yhat, f64 *jac, f64 *norm, f64 *s, f64 *V) {
     const int m = p->s->nobs, n = pe_problem_nfree(p);
-    const f64 least = 1e-10 * data_length(p->s);
+    const f64 least = 1e-10 * data_length(p);
+    const bool relative = pe_objective_relative(p->m->objective);
     for (int i = 0; i < m; i++) {
-        const f64 w = sqrt(p->s->obs_w[i]);
+        const f64 w = sqrt(p->s->obs_w[i]) / (relative ? yhat[i] : 1);
         for (int j = 0; j < n; j++) jac[i * n + j] *= w;
     }
     for (int j = 0; j < n; j++) {
@@ -214,7 +219,7 @@ PeFit *pe_fit_begin(const PeProblem *p, const f64 *start, const f64 *lo, const f
     f->max_iter = o && o->max_iter > 0 ? o->max_iter : DEFAULT_ITERATIONS;
     f->bad_obs = -1;
     f->sse = INFINITY;
-    f->data = data_length(p->s);
+    f->data = data_length(p);
     for (int i = 0; i < n; i++) {
         f->x[i] = f->best[i] = start[i];
         f->lo[i] = lo ? lo[i] : -INFINITY;
@@ -231,8 +236,13 @@ static f64 evaluate(PeFit *f, const f64 *x, f64 *J, f64 *r, int *bad) {
     int worst_obs = 0;
     for (int i = 0; i < f->m; i++) {
         const f64 w = sqrt(f->p.s->obs_w[i]);
-        r[i] = w * (f->p.s->obs_y[i] - r[i]);
-        for (int j = 0; j < f->n; j++) J[i * f->n + j] *= w;
+        f64 slope;
+        r[i] = w * pe_lik_residual(f->p.m->objective, f->p.s->obs_y[i], r[i], &slope);
+        if (isnan(r[i])) { /* a prediction that this distribution does not allow */
+            *bad = i;
+            return INFINITY;
+        }
+        for (int j = 0; j < f->n; j++) J[i * f->n + j] *= w * slope;
         sse += r[i] * r[i];
         if (fabs(r[i]) > worst) worst = fabs(r[i]), worst_obs = i;
     }
@@ -245,7 +255,7 @@ static void end_start(PeFit *f, PeFitStatus st) {
     if (st == PE_FIT_CONVERGED) {
         f64 norm[PE_MAX_PARAMS], s[PE_MAX_PARAMS], V[PE_MAX_PARAMS * PE_MAX_PARAMS];
         int bad;
-        if (!pe_predict(&f->p, f->x, f->rt, f->Jt, f->work, &bad) || pe_scaled_svd(&f->p, f->x, f->Jt, norm, s, V) < f->n)
+        if (!pe_predict(&f->p, f->x, f->rt, f->Jt, f->work, &bad) || pe_scaled_svd(&f->p, f->x, f->rt, f->Jt, norm, s, V) < f->n)
             st = PE_FIT_RANK_DEFICIENT;
     }
     if (st != PE_FIT_DOMAIN) {

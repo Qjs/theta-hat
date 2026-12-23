@@ -34,7 +34,8 @@ static void test_image_of_every_example_and_kind(void) {
         int eq = 0;
         while (!pe_equation_measured(v.model, eq)) eq++;
         for (int kind = PE_CHART_FIT; kind <= PE_CHART_SENSITIVITY; kind++) {
-            u8 *px = image(&v, (PeChart){(PeChartKind)kind, eq, 0, 0, true, true}, false);
+            if (!v.model->ninput && kind != PE_CHART_RESIDUALS) continue; /* no axis to draw it against */
+            u8 *px = image(&v, (PeChart){(PeChartKind)kind, eq, v.model->ninput ? 0 : -1, 0, true, true}, false);
             TEST_ASSERT_GREATER_THAN_INT_MESSAGE(100, count_series(px), pe_example_title(i));
             for (int k = 0; k < W * H; k++) TEST_ASSERT_EQUAL_INT(255, px[4 * k + 3]);
             free(px);

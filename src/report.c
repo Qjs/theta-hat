@@ -1,4 +1,5 @@
 #include "report.h"
+#include "core/likelihood.h"
 
 #include "text.h"
 
@@ -133,22 +134,193 @@ void pe_report_value(const PeView *v, int name, char *out, size_t cap) {
     number(style_for(v->params[i], v->stats->se[i]), v->params[i], out, cap);
 }
 
+const char *pe_report_boot_method(PeBootMethod m) {
+    return m == PE_BOOT_RESIDUAL ? "residuals" : m == PE_BOOT_ROW ? "rows" : m == PE_BOOT_RUN ? "whole runs" : "from the fitted distribution";
+}
+
+void pe_report_boot_row(const PeView *v, int i, PeReportBoot *out) {
+    const PeBootResult *b = v->boot;
+    *out = (PeReportBoot){"-", "-", "-"};
+    if (isnan(b->se[i])) return;
+    const f64 middle = v->params[i] - b->bias[i];
+    pe_format_estimate(middle, b->se[i], out->estimate, sizeof out->estimate);
+    format_range(style_for(middle, b->se[i]), b->lo[i], b->hi[i], out->interval, sizeof out->interval);
+    const f64 wider = 100 * ((b->hi[i] - b->lo[i]) / (v->stats->hi[i] - v->stats->lo[i]) - 1);
+    snprintf(out->change, sizeof out->change, fabs(wider) < 0.5 ? "0%%" : "%+.0f%%", wider);
+}
+
+/* In standard errors: smaller differences do not change what a reader would conclude, and 500 refits
+ * place a limit to about 0.1. */
+#define MATTERS 0.25
+
+void pe_report_boot_verdict(const PeView *v, char *out, size_t cap) {
+    const PeBootResult *b = v->boot;
+    const PeStats *s = v->stats;
+    f64 moved = 0, biased = 0;
+    int mover = -1, off = -1;
+    for (int i = 0; i < b->nfree; i++) {
+        if (isnan(b->se[i])) continue;
+        const f64 move = fmax(fabs(b->lo[i] - s->lo[i]), fabs(b->hi[i] - s->hi[i])) / s->se[i], bias = fabs(b->bias[i]) / b->se[i];
+        if (mover < 0 || move > moved) moved = move, mover = i;
+        if (off < 0 || bias > biased) biased = bias, off = i;
+    }
+    if (cap) *out = 0;
+    if (mover < 0 || off < 0) return;
+    PeReportRow r;
+    pe_report_row(v, mover, &r);
+    int n;
+    if (moved <= MATTERS)
+        n = snprintf(out, cap, "The bootstrap agrees with the intervals of the fit: no limit moves by more than %.2f standard errors.", moved);
+    else
+        n = snprintf(out, cap, "The bootstrap moves the interval of %.80s by %.1f standard errors. %s", r.label, moved,
+                     v->boot_warnings->n ? "Read the warning before you use it." : "Use the bootstrap intervals.");
+    if (n < 0 || (size_t)n >= cap) return;
+    pe_report_row(v, off, &r);
+    if (biased <= MATTERS)
+        snprintf(out + n, cap - (size_t)n, " The estimates need no correction: the largest bias, of %.80s, is %.0f%% of its standard error.", r.label,
+                 100 * biased);
+    else
+        snprintf(out + n, cap - (size_t)n, " The fit tends to give %.80s too %s, by about %.0f%% of its standard error. The corrected value allows for that.",
+                 r.label, b->bias[off] > 0 ? "high" : "low", 100 * biased);
+}
+
+/* ---- the likelihood ---------------------------------------------------------------- */
+
+const char *pe_report_objective(PeObjective o) {
+    static const char *const names[] = {"Least squares", "Normal", "Lognormal", "Gamma"};
+    return names[o];
+}
+
+bool pe_report_scatter_row(const PeView *v, PeReportRow *out) {
+    const PeStats *s = v->stats;
+    const PeObjective o = v->model->objective;
+    if (o == PE_LEAST_SQUARES || !s || !s->intervals_ok || !isfinite(s->scatter)) return false;
+    int eq = 0;
+    while (!pe_equation_measured(v->model, eq)) eq++;
+    const char *name = pe_equation_name(v->model, eq);
+    if (o == PE_GAMMA) snprintf(out->label, sizeof out->label, "Shape of %s", name);
+    else snprintf(out->label, sizeof out->label, o == PE_LOGNORMAL ? "SD of log(%s)" : "SD of %s", name);
+    pe_format_estimate(s->scatter, s->scatter_se, out->estimate, sizeof out->estimate);
+    format_range(style_for(s->scatter, s->scatter_se), s->scatter_lo, s->scatter_hi, out->interval, sizeof out->interval);
+    return true;
+}
+
+bool pe_report_likelihood(const PeView *v, char *out, size_t cap) {
+    const PeStats *s = v->stats;
+    if (cap) *out = 0;
+    if (!s || !s->intervals_ok || !isfinite(s->loglik)) return false;
+    if (isfinite(s->aicc)) snprintf(out, cap, "Log-likelihood %.3f, AICc %.3f", s->loglik, s->aicc);
+    else snprintf(out, cap, "Log-likelihood %.3f", s->loglik);
+    return true;
+}
+
+/* "A", or "A (gamma)" where the objectives differ and so tell the fits apart. */
+static void fit_name(const PeComparison *c, int i, char *out, size_t cap) {
+    bool differ = false;
+    for (int k = 1; k < c->n; k++) differ = differ || c->fit[k].objective != c->fit[0].objective;
+    const PeObjective o = c->fit[i].objective;
+    if (differ) snprintf(out, cap, "%c (%s)", 'A' + c->fit[i].id, o == PE_LEAST_SQUARES ? "least squares" : pe_objective_name(o));
+    else snprintf(out, cap, "%c", 'A' + c->fit[i].id);
+}
+
+void pe_report_compare_verdict(const PeView *v, char *out, size_t cap) {
+    const PeComparison *c = v->compared;
+    if (cap) *out = 0;
+    if (c->n < 2) {
+        if (c->n) snprintf(out, cap, "One fit so far. Change the equation or the objective and fit again to compare the two.");
+        return;
+    }
+    char best[40], next[40];
+    fit_name(c, 0, best, sizeof best);
+    fit_name(c, 1, next, sizeof next);
+    const f64 behind = c->fit[1].behind;
+    int close = 0;
+    for (int i = 1; i < c->n; i++) close += c->fit[i].behind < 2;
+    int n;
+    if (close > 1)
+        n = snprintf(out, cap, "%s has the lowest AICc, but %d others are within 2 of it: these data cannot tell them apart.", best, close);
+    else if (close)
+        n = snprintf(out, cap, "These data cannot tell %s and %s apart: their AICc differs by only %.1f.", best, next, behind);
+    else
+        n = snprintf(out, cap, "The data %s %s. The next, %s, has an AICc %.1f higher.", behind < 10 ? "favour" : "clearly favour", best, next, behind);
+    if (n > 0 && (size_t)n < cap)
+        snprintf(out + n, cap - (size_t)n, " This ranks only the fits listed and does not show that any of them is good: check the residuals too.");
+}
+
+/* Every fit of the comparison, the best first. */
+static void comparison(PeText *t, const PeView *v) {
+    const PeComparison *k = v->compared;
+    char text[600];
+    Columns c = {.text = t};
+    pe_report_compare_verdict(v, text, sizeof text);
+    pe_text_put(t, "\nComparison of %d fits to the same measurements\n%s\n", k->n, text);
+    for (int pass = 0; pass < 2; pass++) {
+        c.writing = pass;
+        static const char *const titles[] = {"", "objective", "K", "log-likelihood", "AICc", "difference", "weight", "model"};
+        for (int i = 0; i < ARRAY_LEN(titles); i++) cell(&c, titles[i]);
+        end_row(&c);
+        for (int i = 0; i < k->n; i++) {
+            const PeCompared *f = &k->fit[i];
+            snprintf(text, sizeof text, "%c%s", 'A' + f->id, f->id == v->compared_id ? " (this fit)" : "");
+            cell(&c, text);
+            cell(&c, pe_objective_name(f->objective));
+            const f64 numbers[] = {f->nlik, f->loglik, f->aicc, f->behind, f->share};
+            static const char *const formats[] = {"%.0f", "%.3f", "%.3f", "%.2f", "%.3f"};
+            for (int j = 0; j < ARRAY_LEN(numbers); j++) {
+                snprintf(text, sizeof text, formats[j], numbers[j]);
+                cell(&c, text);
+            }
+            cell(&c, f->equation);
+            end_row(&c);
+        }
+    }
+    pe_text_put(t, "K: parameters counted, with the size of the scatter. Weight: share of the support among these fits.\n");
+}
+
+static void bootstrap(PeText *t, const PeView *v) {
+    const PeBootResult *b = v->boot;
+    char text[600];
+    Columns c = {.text = t};
+    pe_text_put(t, "\nBootstrap: %d refits, drawing %s, seed %llu\n", b->refits, pe_report_boot_method(b->method), (unsigned long long)b->seed);
+    if (b->failed) pe_text_put(t, "%d of the refits failed and are left out.\n", b->failed);
+    for (int i = 0; i < v->boot_warnings->n; i++) pe_text_put(t, "Warning: %s\n", v->boot_warnings->items[i].msg);
+    pe_report_boot_verdict(v, text, sizeof text);
+    pe_text_put(t, "%s\nEstimate corrected for bias ± standard error, %g%% CI, change in its width\n", text, v->level * 100);
+    for (int pass = 0; pass < 2; pass++) {
+        c.writing = pass;
+        for (int i = 0; i < b->nfree; i++) {
+            PeReportRow r;
+            PeReportBoot x;
+            pe_report_row(v, i, &r);
+            pe_report_boot_row(v, i, &x);
+            cell(&c, r.label);
+            cell(&c, x.estimate);
+            cell(&c, x.interval);
+            cell(&c, x.change);
+            end_row(&c);
+        }
+    }
+}
+
 static void parameters(PeText *t, const PeView *v, bool sound) {
     const PeProblem p = {v->model, v->tape, v->data};
     Columns c = {.text = t};
     PeReportRow r;
+    const int nfree = pe_problem_nfree(&p), rows = nfree + pe_report_scatter_row(v, &r);
     int widest = 0;
-    for (int i = 0; i < pe_problem_nfree(&p); i++) {
-        pe_report_row(v, i, &r);
+    for (int i = 0; i < rows; i++) {
+        if (i < nfree) pe_report_row(v, i, &r);
+        else pe_report_scatter_row(v, &r);
         widest = MAX(widest, visible(r.label));
     }
     if (sound) pe_text_put(t, "Parameters: estimate ± standard error (%g%% CI)\n", v->level * 100);
     else pe_text_put(t, "Values reached, not to be relied on without the message above\n");
     for (int pass = 0; pass < 2; pass++) {
         c.writing = pass;
-        for (int i = 0; i < pe_problem_nfree(&p); i++) {
+        for (int i = 0; i < rows; i++) {
             char text[sizeof r.label * 2 + sizeof r.estimate];
-            pe_report_row(v, i, &r);
+            if (i < nfree) pe_report_row(v, i, &r);
+            else pe_report_scatter_row(v, &r);
             snprintf(text, sizeof text, "%s%*s = %s", r.label, widest - visible(r.label), "", r.estimate);
             cell(&c, text);
             if (sound) cell(&c, r.interval);
@@ -196,8 +368,8 @@ static bool predictions(PeText *t, const PeView *v, int eq, int most) {
             const int row = d->obs_row[i];
             const f64 *in = d->in + row * m->ninput;
             const PeBandRequest r = {eq, -1, d->row_run[row], in, 0, 0, 1};
-            f64 y, ci, pi;
-            if (!pe_band(&p, v->params, v->stats, v->level, &r, NULL, &y, &ci, &pi, NULL)) return false;
+            f64 y, ci[2], pi[2];
+            if (!pe_band(&p, v->params, v->stats, v->level, &r, NULL, &y, ci, pi, NULL)) return false;
             if (runs) {
                 one_line(d->run_names[d->row_run[row]], text, sizeof text);
                 cell(&c, text);
@@ -206,7 +378,7 @@ static bool predictions(PeText *t, const PeView *v, int eq, int most) {
                 snprintf(text, sizeof text, "%.10g", k < m->ninput ? in[k] : d->obs_y[i]);
                 cell(&c, text);
             }
-            Style s = style_for(y, ci);
+            Style s = style_for(y, fmin(y - ci[0], ci[1] - y));
             if (pass == 0) {
                 alike = alike && s.kind == DECIMALS;
                 fewest = MIN(fewest, s.digits);
@@ -215,10 +387,10 @@ static bool predictions(PeText *t, const PeView *v, int eq, int most) {
                 s.digits = digits;
             }
             cell(&c, number(s, y, text, sizeof text));
-            format_range(s, y - ci, y + ci, text, sizeof text);
+            format_range(s, ci[0], ci[1], text, sizeof text);
             cell(&c, text);
             if (!weighted) {
-                format_range(s, y - pi, y + pi, text, sizeof text);
+                format_range(s, pi[0], pi[1], text, sizeof text);
                 cell(&c, text);
             }
             end_row(&c);
@@ -261,6 +433,11 @@ char *pe_report(const PeSession *s, bool alone, int max_points) {
         verdict(&t, &v, sound);
     }
     parameters(&t, &v, sound);
+    char likelihood[100];
+    if (pe_report_likelihood(&v, likelihood, sizeof likelihood))
+        pe_text_put(&t, "\n%s, counting %d parameters with the size of the scatter\n", likelihood, v.stats->nlik);
+    if (sound && v.boot) bootstrap(&t, &v);
+    if (v.compared->n > 1) comparison(&t, &v);
     if (sound && max_points > 0) {
         for (int eq = 0; eq < v.model->neq; eq++) {
             if (!pe_equation_measured(v.model, eq)) continue;
@@ -271,7 +448,7 @@ char *pe_report(const PeSession *s, bool alone, int max_points) {
     }
     if (alone) {
         pe_text_put(&t, "\n");
-        if (v.stats && isfinite(v.stats->s2))
+        if (v.stats && isfinite(v.stats->s2) && v.model->objective == PE_LEAST_SQUARES)
             pe_text_put(&t, "Residual standard deviation%s: %.4g\n", weighted ? " for weight 1" : "", sqrt(v.stats->s2));
         if (sound) {
             pe_text_put(&t, "CI: confidence interval, for the true value.\n");

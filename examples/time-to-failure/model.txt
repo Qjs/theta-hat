@@ -1,0 +1,9 @@
+# Time to failure of 120 bearings (synthetic data)
+# Which distribution fits best?
+# 1. Press Fit.
+# 2. Change gamma to lognormal, fit again.
+# 3. Change it to normal, fit again.
+# 4. Open the Compare tab.
+
+endurance = mean_life
+objective gamma

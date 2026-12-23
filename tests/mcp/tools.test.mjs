@@ -71,6 +71,20 @@ test('every example fits and finds the truth', async () => {
   }
 });
 
+test('distributions can be fitted and compared', async () => {
+  const data = [{csv: 'y\n1.2\n0.7\n2.9\n4.1\n1.9\n3.3\n0.9\n2.2\n5.6\n1.4\n'}], parameters = {m: {start: 1}};
+  const aicc = {}, want = {normal: 42.00305, lognormal: 38.94474, gamma: 39.10834};
+  for (const kind of Object.keys(want)) {
+    const r = await call('fit_model', {model: `y = m\nobjective ${kind}`, data, parameters});
+    aicc[kind] = r.data.aicc;
+    assert.ok(Math.abs(aicc[kind] - want[kind]) < 1e-4, `${kind} ${aicc[kind]}`);
+    assert.match(r.text, /Log-likelihood -1[68]\.\d+, AICc /);
+    assert.ok(r.data.scatter.lower < r.data.scatter.value && r.data.scatter.value < r.data.scatter.upper);
+    assert.equal('sum_of_squares' in r.data, kind === 'normal');
+  }
+  await refuse('fit_model', {model: 'y = m\nobjective gamma', data: [{csv: 'y\n1\n0\n2\n'}], parameters}, /greater than 0/);
+});
+
 test('a fit reads well as text', async () => {
   const r = await call('fit_model', LINE);
   assert.match(r.text, /^  a = 1\.990 ± 0\.060 {2}\(1\.800, 2\.180\)$/m);

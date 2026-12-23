@@ -1,4 +1,5 @@
 #include "core/model.h"
+#include "core/likelihood.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -65,7 +66,7 @@ static void define_names(Builder *b) {
         if (s->kind == PE_ST_OBJECTIVE) {
             if (objective_line)
                 pe_diag_add(b->errors, s->line, s->col, len, "The objective is already set on line %d.", objective_line);
-            else objective_line = s->line;
+            else objective_line = s->line, m->objective = s->objective;
             if (s->weight_name >= 0) {
                 m->weight_column = find_column(b, p->names[s->weight_name]);
                 if (m->weight_column < 0 && b->ncols)
@@ -231,6 +232,9 @@ bool pe_model_build(const PeProgram *p, const char *const *cols, int ncols, PeMo
     define_names(&b);
     if (errors->total == before) classify_uses(&b);
     if (errors->total == before) order_equations(&b);
+    if (errors->total == before && out->objective != PE_LEAST_SQUARES && out->noutput > 1)
+        pe_diag_add(errors, 0, 0, 0, "The %s objective works with one measured column so far, and this model has %d. Use least_squares.",
+                    pe_objective_name(out->objective), out->noutput);
     if (errors->total == before && hints) add_hints(&b, hints);
     return errors->total == before;
 }
