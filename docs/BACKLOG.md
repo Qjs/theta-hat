@@ -2,7 +2,7 @@
 
 The design and the reasons for this order are in `docs/superpowers/specs/2026-12-23-parameter-estimation-design.md`. Each stage ships something usable and gets its own plan before work starts.
 
-## Stage 1 · Algebraic models in the browser · built, awaiting acceptance
+## Stage 1 · Algebraic models in the browser · accepted 2026-12-23
 
 Editor, CSV import, SymEngine derivatives, least squares, identifiability, sensitivities, linearized intervals and plots.
 
@@ -17,7 +17,7 @@ Known gaps, found in review and not yet fixed:
 - With measured columns of very different size, a parameter that affects only the small one can be reported as having no effect.
 - From a start very far away, a nearly flat parameter can stall the whole fit. The app says so and asks for other starts.
 
-After acceptance, in its own change and only with the owner's agreement: remove the original demo (`src/app.c`, `src/fit.*`, `web/index.html`, `web/main.mjs`, `web/bridge.mjs`, `tests/test.c`, `tests/smoke.mjs`, `Makefile`) and its rules in `AGENTS.md`.
+Still to do, in its own change and only with the owner's agreement: remove the original demo (`src/app.c`, `src/fit.*`, `web/index.html`, `web/main.mjs`, `web/bridge.mjs`, `tests/test.c`, `tests/smoke.mjs`, `Makefile`) and its rules in `AGENTS.md`.
 
 ## Stage 1b · MCP server · proposed, not approved
 

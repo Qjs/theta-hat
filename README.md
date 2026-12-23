@@ -60,7 +60,7 @@ Not supported yet: bootstrap intervals, likelihood objectives and censored value
 
 ## The original demo
 
-The first line-and-decay demo is still here until the new app is accepted. It lives in `src/app.c`, `src/fit.*`, `web/index.html`, `web/main.mjs` and `web/bridge.mjs`, and shares no code with the new app. With Zig 0.13.0 or newer:
+The first line-and-decay demo is still here until its removal is agreed. It lives in `src/app.c`, `src/fit.*`, `web/index.html`, `web/main.mjs` and `web/bridge.mjs`, and shares no code with the new app. With Zig 0.13.0 or newer:
 
     make ZIG=zig -B check
     make ZIG=zig serve
