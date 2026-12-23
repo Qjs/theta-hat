@@ -95,7 +95,7 @@ bool pe_params_pane_draw(PeSession *s) {
     igEndDisabled();
     if (refused[0]) ui_text(UI_ERROR, refused);
     if (v.params && !(v.stats && v.stats->intervals_ok)) {
-        char why[300];
+        char why[360];
         snprintf(why, sizeof why, "No intervals: %s", v.stats && v.stats->why_not[0] ? v.stats->why_not : "the fit did not finish.");
         ui_text(UI_WARN, why);
     }

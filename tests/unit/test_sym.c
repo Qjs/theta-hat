@@ -210,7 +210,9 @@ static void test_sym_random_models(void) {
         double own[8], direct;
         for (int n = 0; n < s.p.nname; n++) own[n] = pe_model_find(&s.m, s.p.names[n])->role == PE_EQUATION ? 0 : in[slot(&s, s.p.names[n])];
         const bool defined = pe_direct_eval(&s.p, s.p.st[0].node, own, &direct, &bad);
-        TEST_ASSERT_EQUAL_INT_MESSAGE(defined || !isfinite(f), pe_sym_crosscheck(&s.m, &s.t, in, &bad), src);
+        double largest;
+        const bool usable = pe_direct_eval_scaled(&s.p, s.p.st[0].node, own, &direct, &bad, &largest);
+        TEST_ASSERT_EQUAL_INT_MESSAGE(usable || !isfinite(f), pe_sym_crosscheck(&s.m, &s.t, in, &bad, &bad), src);
         if (!defined) {
             drop(&s);
             continue;
@@ -262,34 +264,36 @@ static void test_sym_random_models(void) {
 }
 
 static void test_sym_crosscheck_finds_a_wrong_tape(void) {
+    int node;
     Sym s;
     compile(&s, "y = a*x + 3");
     double in[2] = {2, 5};
     int bad = -1;
-    TEST_ASSERT_TRUE(pe_sym_crosscheck(&s.m, &s.t, in, &bad));
+    TEST_ASSERT_TRUE(pe_sym_crosscheck(&s.m, &s.t, in, &bad, &node));
     for (int i = 0; i < s.t.nconst; i++)
         if (s.t.consts[i] == 3) s.t.consts[i] = 3.001;
-    TEST_ASSERT_FALSE(pe_sym_crosscheck(&s.m, &s.t, in, &bad));
+    TEST_ASSERT_FALSE(pe_sym_crosscheck(&s.m, &s.t, in, &bad, &node));
     TEST_ASSERT_EQUAL_INT(0, bad);
     drop(&s);
 }
 
 static void test_sym_crosscheck_finds_a_changed_domain(void) {
+    int node;
     /* Simplifies to a*x, but the user's sqrt is undefined for negative x. */
     Sym s;
     compile(&s, "y = a*sqrt(x)^2");
     double in[2] = {4, 5};
     int bad = -1;
-    TEST_ASSERT_TRUE(pe_sym_crosscheck(&s.m, &s.t, in, &bad));
+    TEST_ASSERT_TRUE(pe_sym_crosscheck(&s.m, &s.t, in, &bad, &node));
     in[slot(&s, "x")] = -4;
     in[slot(&s, "a")] = 5;
-    TEST_ASSERT_FALSE(pe_sym_crosscheck(&s.m, &s.t, in, &bad));
+    TEST_ASSERT_FALSE(pe_sym_crosscheck(&s.m, &s.t, in, &bad, &node));
     drop(&s);
     /* Undefined in both is a plain domain problem, left to prediction. */
     compile(&s, "y = a*log(x)");
     in[slot(&s, "x")] = -4;
     in[slot(&s, "a")] = 5;
-    TEST_ASSERT_TRUE(pe_sym_crosscheck(&s.m, &s.t, in, &bad));
+    TEST_ASSERT_TRUE(pe_sym_crosscheck(&s.m, &s.t, in, &bad, &node));
     drop(&s);
 }
 

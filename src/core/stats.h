@@ -15,7 +15,7 @@ typedef struct {
     /* By free parameter; NULL when intervals_ok is false. cov and corr are nfree x nfree. */
     double *se, *lo, *hi, *cov, *corr;
     bool intervals_ok;
-    char why_not[240];
+    char why_not[320];
 } PeStats;
 
 /* free: fitted parameters; lo and hi: their bounds, or NULL; level: such as 0.95. Warnings name

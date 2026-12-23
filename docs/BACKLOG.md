@@ -8,6 +8,15 @@ Editor, CSV import, SymEngine derivatives, least squares, identifiability, sensi
 
 *Done when* all four examples and a model typed from scratch fit end to end in a browser with no model-specific code, the chosen NIST problems pass, and redundant parameters are diagnosed.
 
+Known gaps, found in review and not yet fixed:
+
+- Several starts work in the solver but have no control in the app.
+- The correlation matrix is worked out but not shown.
+- Text after a closing quote is joined on, so `"1"2` is read as 12. Refuse it.
+- A number too small to store, such as `1e-400`, is read as 0. Refuse it.
+- With measured columns of very different size, a parameter that affects only the small one can be reported as having no effect.
+- From a start very far away, a nearly flat parameter can stall the whole fit. The app says so and asks for other starts.
+
 After acceptance, in its own change and only with the owner's agreement: remove the original demo (`src/app.c`, `src/fit.*`, `web/index.html`, `web/main.mjs`, `web/bridge.mjs`, `tests/test.c`, `tests/smoke.mjs`, `Makefile`) and its rules in `AGENTS.md`.
 
 ## Stage 1b · MCP server · proposed, not approved

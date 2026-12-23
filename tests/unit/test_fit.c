@@ -225,6 +225,103 @@ static void test_fit_limits_free_parameters(void) {
     case_close(&c);
 }
 
+/* Largest cosine between the residuals and a column of the Jacobian, worked out apart from the fit. */
+static double steepness(const Case *c, const double *x) {
+    const int n = pe_problem_nfree(&c->p), m = c->data.nobs;
+    double yhat[200], jac[200 * 6], work[400], rr = 0, most = 0;
+    int bad;
+    TEST_ASSERT_TRUE(m <= 200 && n <= 6 && pe_predict_work(&c->p) <= 400);
+    TEST_ASSERT_TRUE(pe_predict(&c->p, x, yhat, jac, work, &bad));
+    for (int i = 0; i < m; i++) rr += pow(c->data.obs_y[i] - yhat[i], 2);
+    for (int j = 0; j < n; j++) {
+        double jj = 0, jr = 0;
+        for (int i = 0; i < m; i++) jj += pow(jac[i * n + j], 2), jr += jac[i * n + j] * (c->data.obs_y[i] - yhat[i]);
+        if (jj > 0 && rr > 0) most = fmax(most, fabs(jr) / sqrt(jj * rr));
+    }
+    return most;
+}
+
+static double noise(int i) { return 0.05 * sin(12.9898 * i + 1); }
+
+/* Fit from every combination of starts. "Converged" must mean a flat point. */
+static void sweep(const char *model, const char *csv, const char *const *names, const double starts[][5]) {
+    Case c;
+    case_open(&c, model, csv);
+    const int n = pe_problem_nfree(&c.p);
+    int total = 1, converged = 0;
+    for (int j = 0; j < n; j++) total *= 5;
+    for (int k = 0; k < total; k++) {
+        double x[6];
+        char msg[300];
+        snprintf(msg, sizeof msg, "%s from", model);
+        for (int j = 0, q = k; j < n; j++, q /= 5) {
+            x[case_index(&c, names[j], 0)] = starts[j][q % 5];
+            snprintf(msg + strlen(msg), sizeof msg - strlen(msg), " %s=%g", names[j], starts[j][q % 5]);
+        }
+        PeDiags d;
+        pe_diag_clear(&d);
+        PeFit *f = pe_fit_begin(&c.p, x, NULL, NULL, NULL, &d);
+        if (pe_fit_step(f, 1000000) == PE_FIT_CONVERGED) {
+            converged++;
+            if (sqrt(pe_fit_sse(f)) > 1e-8) TEST_ASSERT_LESS_THAN_DOUBLE_MESSAGE(1e-5, steepness(&c, pe_fit_params(f)), msg);
+        }
+        pe_fit_free(f);
+    }
+    TEST_ASSERT_GREATER_THAN_INT_MESSAGE(0, converged, model);
+    case_close(&c);
+}
+
+static void test_fit_converged_means_flat(void) {
+    char csv[8000] = "x,y\n";
+    for (int i = 0; i <= 40; i++) sprintf(csv + strlen(csv), "%d,%.17g\n", 50 * i, 8 / (1 + exp(1000 - 50.0 * i)) + noise(i));
+    sweep("y = L/(1 + exp((m - x)/s))", csv, (const char *[]){"L", "m", "s"},
+          (const double[][5]){{8, 1, 0, 20, 5}, {990, 1000, 500, 1500, 0}, {50, 5, 1, 200, 500}});
+    strcpy(csv, "x,y\n");
+    for (int i = 0; i <= 40; i++) sprintf(csv + strlen(csv), "%.17g,%.17g\n", 0.3 * i, 3 * exp(-pow((0.3 * i - 6) / 1.5, 2)) + noise(i));
+    sweep("y = a*exp(-((x - m)/s)^2)", csv, (const char *[]){"a", "m", "s"},
+          (const double[][5]){{1, 3, 0, -2, 10}, {5, 6, 0, 12, 3}, {0.1, 1, 5, 20, 0.5}});
+    strcpy(csv, "x,y\n");
+    for (int i = 0; i <= 20; i++) sprintf(csv + strlen(csv), "%d,%.17g\n", i, 2.0 * i + noise(i));
+    sweep("y = b + a^2*x", csv, (const char *[]){"a", "b"}, (const double[][5]){{0, 1, 1e-3, -5, 100}, {1, 0, -10, 50, 1e4}});
+    strcpy(csv, "x,y\n");
+    for (int i = 0; i <= 40; i++) sprintf(csv + strlen(csv), "%.17g,%.17g\n", 0.25 * i, 1 + 2 * cos(1.3 * 0.25 * i) + noise(i));
+    sweep("y = c + a*cos(w*x)", csv, (const char *[]){"c", "a", "w"},
+          (const double[][5]){{0, 1, -3, 10, 2}, {1, 0, 5, -2, 0.1}, {0, 1, 2, 5, 0.3}});
+}
+
+static void test_fit_equivalent_forms_agree_or_fail(void) {
+    char csv[8000] = "x,y\n";
+    for (int i = 0; i <= 200; i++) sprintf(csv + strlen(csv), "%d,%.17g\n", 10 * i, 4 + 4 * tanh((10.0 * i - 1000.3) / 2));
+    Case c;
+    PeFitStatus st;
+    case_open(&c, "y = L/(1 + exp((m - x)/s))", csv);
+    PeFit *f = case_fit(&c, &st, "L", 8.0, "m", 990.0, "s", 50.0, NULL);
+    if (st == PE_FIT_CONVERGED) TEST_ASSERT_DOUBLE_WITHIN(1e-3, 1, got(&c, f, "s", 0));
+    pe_fit_free(f);
+    case_close(&c);
+}
+
+/* A constant power of a product is flat in its other factors where one factor is zero. */
+static void test_fit_constant_powers_at_zero(void) {
+    const char *models[] = {"y = sqrt(D*x)", "y = 2*C*sqrt(D*x/3.14159)\nfixed C = 1", "y = (D*x)^0.5", "y = (x/D)^0.7", "y = exp(-sqrt(D*x))"};
+    for (int k = 0; k < 5; k++) {
+        char csv[2000] = "x,y\n";
+        for (int i = 0; i < 9; i++) {
+            const double x = i, D = 3;
+            const double y[] = {sqrt(D * x), 2 * sqrt(D * x / 3.14159), sqrt(D * x), pow(x / D, 0.7), exp(-sqrt(D * x))};
+            sprintf(csv + strlen(csv), "%d,%.17g\n", i, y[k]);
+        }
+        Case c;
+        PeFitStatus st;
+        case_open(&c, models[k], csv);
+        PeFit *f = case_fit(&c, &st, "D", 1.0, NULL);
+        TEST_ASSERT_EQUAL_INT_MESSAGE(PE_FIT_CONVERGED, st, models[k]);
+        TEST_ASSERT_DOUBLE_WITHIN_MESSAGE(1e-6, 3, got(&c, f, "D", 0), models[k]);
+        pe_fit_free(f);
+        case_close(&c);
+    }
+}
+
 void suite_fit(void) {
     RUN_TEST(test_fit_line);
     RUN_TEST(test_fit_decay);
@@ -237,4 +334,7 @@ void suite_fit(void) {
     RUN_TEST(test_fit_steps_do_not_change_the_result);
     RUN_TEST(test_fit_multi_start);
     RUN_TEST(test_fit_limits_free_parameters);
+    RUN_TEST(test_fit_converged_means_flat);
+    RUN_TEST(test_fit_equivalent_forms_agree_or_fail);
+    RUN_TEST(test_fit_constant_powers_at_zero);
 }

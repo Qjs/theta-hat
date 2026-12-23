@@ -335,6 +335,10 @@ static void swap(double **a, double **b) {
     *b = t;
 }
 
+/* Tiny steps alone prove nothing: heavy damping makes every step tiny. An answer is also flat, or
+ * fits the data to within rounding. */
+static bool flat(const PeFit *f) { return f->slope <= 1e-6 || sqrt(f->sse) <= 1e-10 * f->data; }
+
 static void try_step(PeFit *f) {
     f->iter++;
     f->total_iter++;
@@ -367,19 +371,18 @@ static void try_step(PeFit *f) {
         const double q = 2 * gain - 1;
         f->lambda = fmax(1e-16, f->lambda * fmax(1.0 / 3, 1 - q * q * q));
         f->grow = 2;
-        if (arrive(f) || settled) {
+        if (arrive(f) || (settled && flat(f))) {
             end_start(f, PE_FIT_CONVERGED);
             return;
         }
     } else {
         const bool stuck = (solved && step <= DBL_EPSILON * size) || f->lambda > 1e30;
-        if (settled) {
+        if (settled && flat(f)) {
             end_start(f, PE_FIT_CONVERGED);
             return;
         }
         if (stuck) { /* rounding allows no smaller step */
-            const bool good = f->slope <= 1e-6 || sqrt(f->sse) <= 1e-10 * f->data;
-            end_start(f, good ? PE_FIT_CONVERGED : PE_FIT_NO_PROGRESS);
+            end_start(f, flat(f) ? PE_FIT_CONVERGED : PE_FIT_NO_PROGRESS);
             return;
         }
         f->lambda *= f->grow;

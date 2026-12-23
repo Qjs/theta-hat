@@ -47,10 +47,25 @@ static bool number_in(PeDiags *d, const PeTable *t, int row, int col, double *ou
     return false;
 }
 
-static int run_index(PeDataset *s, int *cap, const char *label) {
+/* A long label keeps its beginning and its end, which is where labels tend to differ. */
+static void shorten(const char *label, char out[PE_NAME_CAP]) {
+    const size_t n = strlen(label);
+    if (n < PE_NAME_CAP) {
+        memcpy(out, label, n + 1);
+        return;
+    }
+    size_t head = 30, tail = n - 28;
+    while (head && ((unsigned char)label[head] & 0xC0) == 0x80) head--; /* whole characters only */
+    while (((unsigned char)label[tail] & 0xC0) == 0x80) tail++;
+    snprintf(out, PE_NAME_CAP, "%.*s...%s", (int)head, label, label + tail);
+}
+
+/* The run of row r. first_row holds one row of each run so far, to compare whole labels. */
+static int run_index(PeDataset *s, int *cap, int *first_row, const PeTable *t, int r, int run) {
+    const char *label = run >= 0 ? pe_table_text(t, r, run) : "all";
     /* Rows of one run usually sit together, so look at the latest runs first. */
     for (int i = s->nrun - 1; i >= 0; i--)
-        if (!strncmp(s->run_names[i], label, PE_NAME_CAP - 1)) return i;
+        if (run < 0 || !strcmp(pe_table_text(t, first_row[i], run), label)) return i;
     if (s->nrun == *cap) {
         const int bigger = *cap ? *cap * 2 : 16;
         char(*names)[PE_NAME_CAP] = realloc(s->run_names, (size_t)bigger * sizeof *names);
@@ -58,7 +73,8 @@ static int run_index(PeDataset *s, int *cap, const char *label) {
         s->run_names = names;
         *cap = bigger;
     }
-    snprintf(s->run_names[s->nrun], PE_NAME_CAP, "%s", label);
+    shorten(label, s->run_names[s->nrun]);
+    first_row[s->nrun] = r;
     return s->nrun++;
 }
 
@@ -73,6 +89,20 @@ static void no_match(const PeModel *m, const PeTable *t, PeDiags *d) {
     pe_diag_help(d, "header-row");
 }
 
+/* Without runs, a per-run parameter would quietly become one shared value. */
+static bool runs_missing(const PeModel *m, const PeTable *t, PeDiags *d) {
+    if (pe_table_column(t, "run") >= 0) return false;
+    for (int k = 0; k < m->nparam; k++) {
+        const PeSymbol *s = &m->sym[m->param_sym[k]];
+        if (s->role != PE_PARAM_RUN) continue;
+        pe_diag_add(d, 0, 0, 0, "%s is set per run, but there is no column named run. Add one that names the group of each row, "
+                    "or remove per_run.", s->name);
+        pe_diag_help(d, "run");
+        return true;
+    }
+    return false;
+}
+
 bool pe_bind(const PeModel *m, const PeTable *t, PeDataset *s, PeDiags *d) {
     memset(s, 0, sizeof *s);
     const int before = d->total;
@@ -85,6 +115,7 @@ bool pe_bind(const PeModel *m, const PeTable *t, PeDataset *s, PeDiags *d) {
         no_match(m, t, d);
         return false;
     }
+    if (runs_missing(m, t, d)) return false;
     const size_t rows = (size_t)t->nrow, most = rows * (size_t)m->noutput;
     s->nrow = t->nrow;
     s->ninput = m->ninput;
@@ -94,7 +125,8 @@ bool pe_bind(const PeModel *m, const PeTable *t, PeDataset *s, PeDiags *d) {
     s->obs_eq = malloc(most * sizeof *s->obs_eq);
     s->obs_y = malloc(most * sizeof *s->obs_y);
     s->obs_w = malloc(most * sizeof *s->obs_w);
-    bool memory = s->in && s->row_run && s->obs_row && s->obs_eq && s->obs_y && s->obs_w;
+    int *first_row = malloc(rows * sizeof *first_row);
+    bool memory = first_row && s->in && s->row_run && s->obs_row && s->obs_eq && s->obs_y && s->obs_w;
     const int run = pe_table_column(t, "run");
     int cap_run = 0;
 
@@ -102,7 +134,7 @@ bool pe_bind(const PeModel *m, const PeTable *t, PeDataset *s, PeDiags *d) {
         if (run >= 0 && pe_table_cell(t, r, run)->kind == PE_CELL_BLANK) {
             cell_error(d, t, r, run, "run", " is blank. Every row needs a run name when there is a run column.");
         } else {
-            s->row_run[r] = run_index(s, &cap_run, run >= 0 ? pe_table_text(t, r, run) : "all");
+            s->row_run[r] = run_index(s, &cap_run, first_row, t, r, run);
             memory = s->row_run[r] >= 0;
         }
         for (int i = 0; i < m->ninput; i++)
@@ -130,6 +162,7 @@ bool pe_bind(const PeModel *m, const PeTable *t, PeDataset *s, PeDiags *d) {
             s->obs_w[s->nobs++] = w;
         }
     }
+    free(first_row);
     if (!memory) {
         pe_diag_add(d, 0, 0, 0, "There is not enough memory for this data.");
         pe_diag_help(d, "limits");

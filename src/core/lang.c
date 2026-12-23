@@ -450,13 +450,16 @@ int pe_subtree_first(const PeProgram *p, int node) {
     return node;
 }
 
-bool pe_direct_eval(const PeProgram *p, int node, const double *name_values, double *out, int *bad_node) {
-    double largest;
-    return pe_direct_eval_scaled(p, node, name_values, out, bad_node, &largest);
+/* An infinite result that only means "too large to store", unlike 1/0 or log(0). */
+static bool overflowed(PeOp op, double x, double y, double r) {
+    if (!isinf(r)) return false;
+    if (op == PE_DIV) return y != 0;
+    if (op == PE_LOG || op == PE_LOG10 || op == PE_POW) return x != 0;
+    return true;
 }
 
-bool pe_direct_eval_scaled(const PeProgram *p, int node, const double *name_values, double *out, int *bad_node,
-                           double *largest) {
+static bool evaluate(const PeProgram *p, int node, const double *name_values, bool allow_overflow, double *out,
+                     int *bad_node, double *largest) {
     *largest = 0;
     /* Children precede parents, so one forward pass does it. fault[] carries the first failure
      * upward, and if() drops the failures of the branch it does not take. */
@@ -502,8 +505,8 @@ bool pe_direct_eval_scaled(const PeProgram *p, int node, const double *name_valu
         case PE_GE: r = x >= y; break;
         }
         v[k] = r;
-        fault[k] = f >= 0 ? f : isfinite(r) ? -1 : i;
-        if (fault[k] < 0 && fabs(r) > *largest) *largest = fabs(r);
+        fault[k] = f >= 0 ? f : isfinite(r) || (allow_overflow && overflowed(n->op, x, y, r)) ? -1 : i;
+        if (fault[k] < 0 && isfinite(r) && fabs(r) > *largest) *largest = fabs(r);
     }
     if (fault[node - first] >= 0) {
         *bad_node = fault[node - first];
@@ -511,4 +514,14 @@ bool pe_direct_eval_scaled(const PeProgram *p, int node, const double *name_valu
     }
     *out = v[node - first];
     return true;
+}
+
+bool pe_direct_eval(const PeProgram *p, int node, const double *name_values, double *out, int *bad_node) {
+    double largest;
+    return evaluate(p, node, name_values, false, out, bad_node, &largest);
+}
+
+bool pe_direct_eval_scaled(const PeProgram *p, int node, const double *name_values, double *out, int *bad_node,
+                           double *largest) {
+    return evaluate(p, node, name_values, true, out, bad_node, largest);
 }

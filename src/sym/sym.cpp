@@ -243,7 +243,31 @@ private:
         return ins(PE_T_POW, b, constant(e));
     }
 
+    /* Differentiating (D*x)^0.5 by D leaves x*(D*x)^-0.5, which is 0/0 at x = 0. Write it as
+     * (D*x)^0.5/D by moving one power of the base into the other factors, where x cancels. */
+    static void cancel_base(se::vec_basic &args) {
+        for (size_t i = 0; i < args.size(); i++) {
+            if (!se::is_a<se::Pow>(*args[i])) continue;
+            const auto parts = args[i]->get_args();
+            const Expr base = parts[0], exponent = parts[1];
+            if (!se::is_a<se::Mul>(*base) || !se::is_a_Number(*exponent) || number_value(exponent) >= 0) continue;
+            bool shared = false;
+            for (const Expr &f : base->get_args())
+                for (size_t j = 0; j < args.size() && !se::is_a_Number(*f); j++) shared = shared || (j != i && se::eq(*args[j], *f));
+            if (!shared) continue;
+            Expr rest = se::one;
+            for (size_t j = 0; j < args.size(); j++)
+                if (j != i) rest = se::mul(rest, args[j]);
+            rest = se::div(rest, base);
+            const Expr raised = se::pow(base, se::add(exponent, se::one));
+            args = se::is_a<se::Mul>(*rest) ? rest->get_args() : se::vec_basic{rest};
+            args.push_back(raised);
+            return;
+        }
+    }
+
     int product(se::vec_basic args) {
+        if (derivative_) cancel_base(args);
         int top = -1, bottom = -1;
         const auto times = [this](int &acc, int r) { acc = acc < 0 ? r : ins(PE_T_MUL, acc, r); };
         if (derivative_) {
@@ -530,7 +554,8 @@ extern "C" void pe_sym_free_text(char **text, int n) {
     std::free(text);
 }
 
-extern "C" bool pe_sym_crosscheck(const PeModel *m, const PeTape *t, const double *in, int *bad_eq) {
+extern "C" bool pe_sym_crosscheck(const PeModel *m, const PeTape *t, const double *in, int *bad_eq, int *bad_node) {
+    *bad_node = -1;
     try {
         std::vector<double> values(size_t(m->prog->nname) + 1, 0), out(size_t(t->nout) + 1), reg(size_t(pe_tape_nreg(t)) + 1);
         std::vector<char> undefined(size_t(m->neq) + 1, 0);
@@ -548,7 +573,7 @@ extern "C" bool pe_sym_crosscheck(const PeModel *m, const PeTape *t, const doubl
         for (int e = 0; e < m->neq; e++) {
             const PeSymbol &s = m->sym[m->eq_sym[e]];
             double v = 0, scale = 0;
-            int bad;
+            int bad = -1;
             for (int i = pe_subtree_first(m->prog, s.node); i <= s.node; i++) {
                 const PeNode &n = m->prog->nodes[i];
                 if (n.op != PE_NAME) continue;
@@ -561,9 +586,16 @@ extern "C" bool pe_sym_crosscheck(const PeModel *m, const PeTape *t, const doubl
                 undefined[size_t(e)] = 1;
                 if (!std::isfinite(got)) continue;
                 *bad_eq = e;
+                *bad_node = bad;
                 return false;
             }
             values[size_t(name_of[size_t(m->eq_sym[e])])] = v;
+            if (std::isinf(v) && got == v) continue;
+            if (std::isinf(v)) {
+                *bad_eq = e;
+                *bad_node = s.node;
+                return false;
+            }
             if (!(std::fabs(got - v) <= 1e-9 * std::fabs(v) + 1e-12 * (1 + scale))) {
                 *bad_eq = e;
                 return false;

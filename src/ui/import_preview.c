@@ -43,7 +43,7 @@ static int run_column(const PeRawTable *r) {
 
 static void describe_runs(void) {
     int n = 0, len = 0;
-    char seen[SHOWN_RUNS][PE_NAME_CAP];
+    const char *seen[SHOWN_RUNS]; /* whole labels: they may differ only at the end */
     runs[0] = 0;
     bool any = false, more = false;
     for (int i = 0; i < im.n; i++) any = any || (im.files[i].ok && run_column(&im.files[i].raw) >= 0);
@@ -58,10 +58,10 @@ static void describe_runs(void) {
         for (int k = 0; c >= 0 && k < r->nrow && !more; k++) {
             const char *name = r->pool + r->cells[k * r->ncol + c].text;
             int j = 0;
-            while (j < n && strncmp(seen[j], name, PE_NAME_CAP - 1) != 0) j++;
+            while (j < n && strcmp(seen[j], name) != 0) j++;
             if (j < n || !name[0]) continue;
             if (n == SHOWN_RUNS) more = true;
-            else snprintf(seen[n++], PE_NAME_CAP, "%s", name);
+            else seen[n++] = name;
         }
     }
     len = snprintf(runs, sizeof runs, "Runs: ");

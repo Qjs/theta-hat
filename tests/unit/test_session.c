@@ -235,6 +235,42 @@ static void test_session_crosscheck_blocks(void) {
     pe_session_free(s);
 }
 
+/* A start where nothing changes the predictions says nothing about the data. */
+static void test_session_flat_start_does_not_blame_the_data(void) {
+    PeSession *s = pe_session_new();
+    pe_session_set_text(s, "y = a*(1 - exp(-k*x))");
+    load(s, "x,y\n1,0.98\n2,1.66\n4,2.39\n8,2.88\n12,2.97\n");
+    start(s, "a", 0);
+    start(s, "k", 0);
+    run(s);
+    const PeView v = view(s);
+    TEST_ASSERT_EQUAL_INT(PE_FIT_RANK_DEFICIENT, v.fit_status);
+    TEST_ASSERT_NULL_MESSAGE(strstr(v.note, "the data cannot determine"), v.note);
+    TEST_ASSERT_NOT_NULL_MESSAGE(strstr(v.warnings->items[0].msg, "Try other start values"), v.warnings->items[0].msg);
+    start(s, "a", 1);
+    start(s, "k", 1);
+    run(s);
+    TEST_ASSERT_EQUAL_INT(PE_FIT_CONVERGED, view(s).fit_status);
+    pe_session_free(s);
+}
+
+static void test_session_overflow_inside_a_finite_model(void) {
+    PeSession *s = pe_session_new();
+    pe_session_set_text(s, "y = a/(1 + g)\ng = exp(x)");
+    load(s, "x,y\n0,1.5\n1,0.8\n2,0.36\n800,0\n");
+    start(s, "a", 1);
+    run(s);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(PE_FIT_CONVERGED, view(s).fit_status, view(s).note);
+    TEST_ASSERT_DOUBLE_WITHIN(0.1, 3, view(s).params[0]);
+
+    pe_session_set_text(s, "y = a/(1 + (2/x)^2)");
+    TEST_ASSERT_FALSE(pe_session_fit(s, NULL));
+    TEST_ASSERT_NOT_NULL_MESSAGE(strstr(view(s).note, "division"), view(s).note);
+    TEST_ASSERT_NOT_NULL_MESSAGE(strstr(view(s).note, "data.csv line 2"), view(s).note);
+    TEST_ASSERT_NULL_MESSAGE(strstr(view(s).note, "Internal"), view(s).note);
+    pe_session_free(s);
+}
+
 static void template_is(const PeSession *s, const char *header) {
     char *csv = pe_session_template_csv(s);
     TEST_ASSERT_EQUAL_STRING_LEN(header, csv, strlen(header));
@@ -275,4 +311,6 @@ void suite_session(void) {
     RUN_TEST(test_session_unfinished_fit_has_no_intervals);
     RUN_TEST(test_session_crosscheck_blocks);
     RUN_TEST(test_session_template);
+    RUN_TEST(test_session_flat_start_does_not_blame_the_data);
+    RUN_TEST(test_session_overflow_inside_a_finite_model);
 }

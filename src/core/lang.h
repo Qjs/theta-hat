@@ -54,7 +54,8 @@ void pe_program_free(PeProgram *p);
 /* Evaluate the user's own tree. name_values is indexed by name. Returns false and the node that
  * failed when a needed operation has no finite result. */
 bool pe_direct_eval(const PeProgram *p, int node, const double *name_values, double *out, int *bad_node);
-/* The same, also reporting the largest magnitude met on the way, to judge rounding error. */
+/* The same, also reporting the largest finite magnitude met on the way, to judge rounding error.
+ * Values too large to store count as infinity here, as they do in the tape: 1/(1 + exp(800)) is 0. */
 bool pe_direct_eval_scaled(const PeProgram *p, int node, const double *name_values, double *out, int *bad_node,
                            double *largest);
 

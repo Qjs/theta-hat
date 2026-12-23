@@ -106,10 +106,33 @@ static void test_bind_typed_rows_have_no_file(void) {
     pe_table_free(&t);
 }
 
+static void test_bind_per_run_needs_a_run_column(void) {
+    refuse("Run #,x,y\n1,1,2\n2,2,3\n", "y = a*x + b\nper_run b", "b is set per run, but there is no column named run", "run");
+}
+
+static void test_bind_keeps_long_run_names_apart(void) {
+    PeTable t = {0};
+    PeDataset s;
+    PeDiags d;
+    import_one(&t, "run,x,y\n"
+                   "\"Fermentation at pH 7.0 with standard medium, 37 C, 200 rpm, batch number 1\",1,2\n"
+                   "\"Fermentation at pH 7.0 with standard medium, 37 C, 200 rpm, batch number 2\",1,3\n"
+                   "\"Fermentation at pH 7.0 with standard medium, 37 C, 200 rpm, batch number 1\",2,4\n");
+    TEST_ASSERT_TRUE(bind("y = a*x + b\nper_run b", &t, &s, &d));
+    TEST_ASSERT_EQUAL_INT(2, s.nrun);
+    TEST_ASSERT_EQUAL_INT(0, s.row_run[2]);
+    TEST_ASSERT_TRUE_MESSAGE(strcmp(s.run_names[0], s.run_names[1]) != 0, s.run_names[0]);
+    TEST_ASSERT_TRUE(strlen(s.run_names[0]) < PE_NAME_CAP);
+    pe_dataset_free(&s);
+    pe_table_free(&t);
+}
+
 void suite_bind(void) {
     RUN_TEST(test_bind_collects_numbers);
     RUN_TEST(test_bind_refusals);
     RUN_TEST(test_bind_ignores_unused_columns);
     RUN_TEST(test_bind_lists_twenty_and_counts_all);
     RUN_TEST(test_bind_typed_rows_have_no_file);
+    RUN_TEST(test_bind_per_run_needs_a_run_column);
+    RUN_TEST(test_bind_keeps_long_run_names_apart);
 }

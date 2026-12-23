@@ -95,8 +95,9 @@ static void explain_rank(const PeProblem *p, int n, int rank, const double *norm
     char names[110];
     if (nidle) {
         join_names(p, idle, n, names, sizeof names);
-        snprintf(out->why_not, sizeof out->why_not, "%s %s no effect on the predictions for this data, so %s cannot be estimated.",
-                 names, nidle == 1 ? "has" : "have", nidle == 1 ? "it" : "they");
+        snprintf(out->why_not, sizeof out->why_not, "%s %s no effect on the predictions at these values, so the fit cannot improve %s. Try other start values, not 0. "
+                 "If that does not help, this data cannot determine %s.",
+                 names, nidle == 1 ? "has" : "have", nidle == 1 ? "it" : "them", nidle == 1 ? "it" : "them");
         pe_diag_add(w, 0, 0, 0, "%s", out->why_not);
     }
     if (nmixed) {

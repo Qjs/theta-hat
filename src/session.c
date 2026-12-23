@@ -319,6 +319,17 @@ bool pe_session_can_fit(const PeSession *s, const char **why_not) {
     return !s->fit && !s->why[0];
 }
 
+static const char *operation_name(PeOp op) {
+    switch (op) {
+    case PE_DIV: return "division";
+    case PE_POW: return "power";
+    case PE_LOG:
+    case PE_LOG10: return "logarithm";
+    case PE_SQRT: return "square root";
+    default: return "calculation";
+    }
+}
+
 /* Compare the compiled model with the user's own expressions at every row. */
 static bool crosscheck(PeSession *s, const double *values) {
     const PeProblem p = problem(s);
@@ -332,11 +343,18 @@ static bool crosscheck(PeSession *s, const double *values) {
             for (int k = 0; k < s->model.nparam; k++) index[k] = pe_problem_free_index(&p, k, last_run);
         }
         for (int k = 0; k < s->model.nparam; k++) in[ni + k] = values[index[k]];
-        int eq = 0;
-        if (pe_sym_crosscheck(&s->model, &s->tape, in, &eq)) continue;
+        int eq = 0, node = -1;
+        if (pe_sym_crosscheck(&s->model, &s->tape, in, &eq, &node)) continue;
         char where[80];
         pe_table_where(&s->table, r, where, sizeof where);
-        snprintf(s->note, sizeof s->note,
+        if (node >= 0)
+            snprintf(s->note, sizeof s->note,
+                     "%s has no value at %s: the %s on model line %d is undefined or too large there. Change the equation or "
+                     "leave the row out.",
+                     s->model.sym[s->model.eq_sym[eq]].name, where, operation_name(s->model.prog->nodes[node].op),
+                     s->model.prog->nodes[node].line);
+        else
+            snprintf(s->note, sizeof s->note,
                  "Internal check failed: the simplified form of %s disagrees with your equation at %s. No result is shown.",
                  s->model.sym[s->model.eq_sym[eq]].name, where);
         return false;
@@ -418,7 +436,8 @@ static void take_result(PeSession *s) {
     if (s->status == PE_FIT_CONVERGED)
         snprintf(s->note, sizeof s->note, "Converged after %d step%s.", steps, steps == 1 ? "" : "s");
     else if (s->status == PE_FIT_RANK_DEFICIENT)
-        snprintf(s->note, sizeof s->note, "The fit settled after %d steps, but the data cannot determine every parameter.", steps);
+        snprintf(s->note, sizeof s->note, "The fit stopped after %d step%s without determining every parameter.", steps,
+                 steps == 1 ? "" : "s");
     else if (s->status == PE_FIT_MAX_ITER)
         snprintf(s->note, sizeof s->note,
                  "Stopped after %d steps without settling. The values shown are only the best so far. Try other start values.", steps);

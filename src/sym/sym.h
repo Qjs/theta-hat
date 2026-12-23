@@ -19,8 +19,9 @@ void pe_sym_free_text(char **text, int n);
 
 /* Compare the tape's values with the user's own expressions at one point. Fails when they differ,
  * or when simplifying gave a value where the user's expression has none. An equation undefined in
- * both is left for prediction to report. */
-bool pe_sym_crosscheck(const PeModel *m, const PeTape *t, const double *in, int *bad_eq);
+ * both is left for prediction to report. bad_node is the operation that has no value, or -1 when
+ * the values differ. */
+bool pe_sym_crosscheck(const PeModel *m, const PeTape *t, const double *in, int *bad_eq, int *bad_node);
 
 #ifdef __cplusplus
 }
