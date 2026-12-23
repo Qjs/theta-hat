@@ -26,5 +26,7 @@ int main(void) {
     suite_plotdata();
     suite_json();
     suite_engine();
+    suite_raster();
+    suite_image();
     return UNITY_END();
 }

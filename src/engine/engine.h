@@ -27,10 +27,23 @@ bool pe_engine_point_value(PeEngine *e, const char *input, double value);
  * when it could not begin or failed; a fit that did not settle is true and says so in the result. */
 bool pe_engine_fit(PeEngine *e, double level, int starts, double seed);
 
+/* A chart of the fit. kind is "fit", "equation", "residuals" or "sensitivity". NULL for equation or
+ * x_axis takes the first that suits; residuals also go against "predicted". curve counts from 1 and
+ * matters to sensitivity only. A fit without intervals gets no bands and says why in the picture. */
+typedef struct {
+    const char *kind, *equation, *x_axis;
+    int curve;
+    bool bands, dark;
+    int width, height;
+} PeEngineChart;
+/* RGBA pixels, borrowed until the next call; NULL adds an error. Call after pe_engine_fit. */
+const unsigned char *pe_engine_chart(PeEngine *e, const PeEngineChart *c);
+
 /* JSON, borrowed until the next call; NULL without memory. See docs/mcp.md for the fields. */
 const char *pe_engine_check_json(PeEngine *e);
 const char *pe_engine_fit_json(PeEngine *e);
 const char *pe_engine_predict_json(PeEngine *e);
+const char *pe_engine_chart_json(PeEngine *e); /* the fit and a description of the last chart */
 
 const PeSession *pe_engine_session(const PeEngine *e);
 const char *pe_engine_help(const char *topic); /* "data-format" or "model-language", else NULL */

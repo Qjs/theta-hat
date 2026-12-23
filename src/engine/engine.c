@@ -2,6 +2,7 @@
 #include "core/helptext.h"
 #include "engine/json.h"
 #include "import.h"
+#include "plot/image.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -26,6 +27,10 @@ struct PeEngine {
     Point *points;
     int npoint, cap_point;
     PeJson json;
+    unsigned char *pixels; /* of the last chart; NULL when there is none */
+    PeChart chart;
+    int width, height;
+    char description[1400];
 };
 
 PeEngine *pe_engine_new(void) {
@@ -44,6 +49,7 @@ void pe_engine_free(PeEngine *e) {
     pe_import_clear(&e->import);
     pe_session_free(e->s);
     free(e->points);
+    free(e->pixels);
     free(e->json.s);
     free(e);
 }
@@ -397,29 +403,32 @@ static void estimates(PeJson *j, const PeView *v) {
     pe_json_close(j, ']');
 }
 
-/* How the fit went. Without a result only the status and the reason. */
-static bool outcome(PeEngine *e, PeJson *j, const PeView *v, const char *status) {
-    char text[400];
-    const bool failed = !strcmp(status, "failed");
+/* How the fit went, in a sentence that starts with the status. */
+static void summarize(const PeView *v, const char *status, char *text, size_t cap) {
     const char *why = reason(v);
     if (!why) why = v->warnings->n ? v->warnings->items[0].msg : "";
-    if (failed) snprintf(text, sizeof text, "Failed: there is no result. See the errors.");
-    else if (!strcmp(status, "not_determined")) snprintf(text, sizeof text, "Not determined: %s No intervals are given.", why);
-    else if (!strcmp(status, "not_converged")) snprintf(text, sizeof text, "Not converged: %s No intervals are given.", why);
-    else if (!sound(v)) snprintf(text, sizeof text, "Converged, but without intervals: %s", why);
-    else snprintf(text, sizeof text, "%s", v->note);
+    if (!strcmp(status, "failed")) snprintf(text, cap, "Failed: there is no result. See the errors.");
+    else if (!strcmp(status, "not_determined")) snprintf(text, cap, "Not determined: %s No intervals are given.", why);
+    else if (!strcmp(status, "not_converged")) snprintf(text, cap, "Not converged: %s No intervals are given.", why);
+    else if (!sound(v)) snprintf(text, cap, "Converged, but without intervals: %s", why);
+    else snprintf(text, cap, "%s", v->note);
+}
+
+/* Without a result only the status and the reason. */
+static bool outcome(PeEngine *e, PeJson *j, const PeView *v, const char *status) {
+    char text[400];
+    summarize(v, status, text, sizeof text);
     pe_json_str(j, "status", status);
     pe_json_str(j, "summary", text);
     pe_json_num(j, "level", v->level);
     pe_json_int(j, "starts", e->starts);
     pe_json_num(j, "seed", e->seed);
-    if (failed) return false;
+    if (!strcmp(status, "failed")) return false;
     estimates(j, v);
     return true;
 }
 
-const char *pe_engine_fit_json(PeEngine *e) {
-    PeJson *j = &e->json;
+static void fit_result(PeEngine *e, PeJson *j) {
     const PeView v = view(e);
     begin(e, j, &v);
     begin_rest(e, j, &v);
@@ -441,6 +450,139 @@ const char *pe_engine_fit_json(PeEngine *e) {
             pe_json_close(j, ']');
         }
     }
+}
+
+const char *pe_engine_fit_json(PeEngine *e) {
+    fit_result(e, &e->json);
+    return finish(&e->json);
+}
+
+/* ---- charts -------------------------------------------------------------------- */
+
+static const char *const KINDS[] = {"fit", "equation", "residuals", "sensitivity"};
+
+/* Fill in slots for the names, taking the first that suits where none is given. */
+static bool choose(PeEngine *e, const PeView *v, const PeEngineChart *want, PeChart *c) {
+    const PeModel *m = v->model;
+    char names[120];
+    int kind = 0;
+    while (kind < 4 && strcmp(KINDS[kind], want->kind) != 0) kind++;
+    if (kind == 4) {
+        pe_diag_add(&e->errors, 0, 0, 0, "The kind of chart must be fit, equation, residuals or sensitivity.");
+        return false;
+    }
+    c->kind = (PeChartKind)kind;
+    c->eq = -1;
+    for (int i = 0; i < m->neq && c->eq < 0; i++)
+        if (want->equation ? !strcmp(pe_equation_name(m, i), want->equation) : pe_equation_measured(m, i) == (c->kind != PE_CHART_EQUATION))
+            c->eq = i;
+    if (c->eq < 0) {
+        list_names(m, m->eq_sym, m->neq, names, sizeof names);
+        if (want->equation)
+            pe_diag_add(&e->errors, 0, 0, 0, "%.60s is not an equation of this model. Its equations: %s.", want->equation, names);
+        else pe_diag_add(&e->errors, 0, 0, 0, "Every equation of this model is measured. Use the kind fit, or name an equation.");
+        return false;
+    }
+    if (c->kind == PE_CHART_RESIDUALS && (!want->x_axis || !strcmp(want->x_axis, "predicted"))) {
+        c->input = -1;
+        return true;
+    }
+    bool matters[PE_MAX_INPUTS], per;
+    pe_plot_depends(m, c->eq, matters, &per);
+    for (int k = 0; k < m->ninput; k++) {
+        c->input = k;
+        if (want->x_axis ? !strcmp(pe_input_name(m, k), want->x_axis) : matters[k]) return true;
+    }
+    list_names(m, m->input_sym, m->ninput, names, sizeof names);
+    if (want->x_axis)
+        pe_diag_add(&e->errors, 0, 0, 0, "%.60s is not an input of this model. Its inputs: %s.", want->x_axis, names[0] ? names : "none");
+    else pe_diag_add(&e->errors, 0, 0, 0, "%s uses no input, so there is no axis to draw it against.", pe_equation_name(m, c->eq));
+    return false;
+}
+
+/* What must be read together with the picture. True when it is a warning. */
+static bool caption(const PeEngine *e, const PeView *v, const PeChart *c, const PeChartInfo *info, char *out, size_t cap) {
+    const bool curves = c->kind == PE_CHART_FIT || c->kind == PE_CHART_EQUATION, warn = !sound(v);
+    size_t len = 0;
+    out[0] = 0;
+    if (warn) {
+        summarize(v, status_name(e, v), out, cap);
+    } else if (curves && c->ci) {
+        snprintf(out, cap, "%g%% pointwise bands. Darker: the curve itself.%s", v->level * 100,
+                 c->pi && pe_equation_measured(v->model, c->eq) ? " Lighter: one new measurement." : "");
+    }
+    len = strlen(out);
+    if (c->kind == PE_CHART_SENSITIVITY && len < cap)
+        snprintf(out + len, cap - len, "%s%s%s%sEach parameter times the slope with respect to it.", len ? " " : "",
+                 info->series[c->series].label[0] ? "At " : "", info->series[c->series].label, info->series[c->series].label[0] ? ". " : "");
+    if (c->kind == PE_CHART_RESIDUALS && len < cap)
+        snprintf(out + len, cap - len, "%s%s", len ? " " : "",
+                 v->model->weight_column >= 0 ? "Measured minus predicted, times the square root of the weight." : "Measured minus predicted.");
+    len = strlen(out);
+    if (curves && info->total > info->n && len < cap)
+        snprintf(out + len, cap - len, "%sShowing the first %d of %d curves.", len ? " " : "", info->n, info->total);
+    return warn;
+}
+
+const unsigned char *pe_engine_chart(PeEngine *e, const PeEngineChart *want) {
+    free(e->pixels);
+    e->pixels = NULL;
+    const PeView v = view(e);
+    PeChart c = {0};
+    if (any_error(e)) return NULL;
+    if (!v.params) {
+        pe_diag_add(&e->errors, 0, 0, 0, "A chart needs a fit.");
+        return NULL;
+    }
+    if (!choose(e, &v, want, &c)) return NULL;
+    c.ci = want->bands;
+    c.pi = want->bands && v.model->weight_column < 0; /* weight 1 is often far from the weights in the data */
+    pe_chart_forget();
+    PeChartInfo info = {0};
+    if (c.input >= 0 && c.kind != PE_CHART_RESIDUALS) info = pe_chart_prepare(&v, &c);
+    if (c.kind == PE_CHART_SENSITIVITY && (want->curve < 1 || want->curve > info.n)) {
+        pe_diag_add(&e->errors, 0, 0, 0, "The curve must be from 1 to %d.", info.n);
+        return NULL;
+    }
+    if (c.kind == PE_CHART_SENSITIVITY) {
+        c.series = want->curve - 1;
+        info = pe_chart_prepare(&v, &c);
+    }
+    char about[600];
+    const bool warn = caption(e, &v, &c, &info, about, sizeof about);
+    char *d = e->description;
+    const size_t cap = sizeof e->description;
+    size_t len = (size_t)snprintf(d, cap, "%s against %s", pe_equation_name(v.model, c.eq),
+                                  c.input < 0 ? "its predicted value" : pe_input_name(v.model, c.input));
+    if (c.kind == PE_CHART_FIT || c.kind == PE_CHART_EQUATION) {
+        len += (size_t)snprintf(d + len, cap - len, ", %d curve%s", info.n, info.n == 1 ? "" : "s");
+        for (int i = 0; i < info.n && info.n > 1 && len < 700; i++)
+            len += (size_t)snprintf(d + len, cap - len, "%s%s", i ? "; " : ": ", info.series[i].label);
+    }
+    snprintf(d + len, cap - len, ".%s%s", about[0] ? " " : "", about);
+    e->chart = c;
+    e->width = want->width;
+    e->height = want->height;
+    e->pixels = pe_image_chart(&v, &c, about[0] ? about : NULL, warn, want->width, want->height, want->dark, &e->errors);
+    return e->pixels;
+}
+
+const char *pe_engine_chart_json(PeEngine *e) {
+    PeJson *j = &e->json;
+    fit_result(e, j);
+    if (!e->pixels) {
+        pe_json_str(j, "chart", NULL);
+        return finish(j);
+    }
+    const PeModel *m = view(e).model;
+    pe_json_open(j, "chart", '{');
+    pe_json_str(j, "kind", KINDS[e->chart.kind]);
+    pe_json_str(j, "equation", pe_equation_name(m, e->chart.eq));
+    pe_json_str(j, "x_axis", e->chart.input < 0 ? "predicted" : pe_input_name(m, e->chart.input));
+    pe_json_int(j, "width", e->width);
+    pe_json_int(j, "height", e->height);
+    pe_json_str(j, "description", e->description);
+    pe_json_close(j, '}');
     return finish(j);
 }
 

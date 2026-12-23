@@ -392,6 +392,92 @@ static void test_engine_unsound_predictions_have_no_limits(void) {
     pe_engine_free(e);
 }
 
+/* ---- charts ---- */
+
+static PeEngineChart chart(const char *kind) { return (PeEngineChart){kind, NULL, NULL, 1, true, false, 400, 300}; }
+
+static void test_engine_draws_a_chart(void) {
+    PeEngine *e = line();
+    TEST_ASSERT_TRUE(fit(e));
+    PeEngineChart c = chart("fit");
+    TEST_ASSERT_NOT_NULL(pe_engine_chart(e, &c));
+    const char *j = pe_engine_chart_json(e);
+    has(j, "\"ok\":true");
+    has(j, "\"estimates\":[{\"name\":\"a\"");
+    has(j, "\"chart\":{\"kind\":\"fit\",\"equation\":\"y\",\"x_axis\":\"x\",\"width\":400,\"height\":300");
+    has(j, "\"description\":\"y against x, 1 curve. 95% pointwise bands.");
+    c.bands = false;
+    TEST_ASSERT_NOT_NULL(pe_engine_chart(e, &c));
+    lacks(pe_engine_chart_json(e), "bands.");
+    c = chart("residuals");
+    TEST_ASSERT_NOT_NULL(pe_engine_chart(e, &c));
+    has(pe_engine_chart_json(e), "\"x_axis\":\"predicted\"");
+    pe_engine_free(e);
+
+    e = runs();
+    TEST_ASSERT_TRUE(fit(e));
+    c = chart("equation");
+    TEST_ASSERT_NOT_NULL(pe_engine_chart(e, &c));
+    has(pe_engine_chart_json(e), "\"equation\":\"g\"");
+    c = chart("fit");
+    TEST_ASSERT_NOT_NULL(pe_engine_chart(e, &c));
+    has(pe_engine_chart_json(e), "y against x, 2 curves: A; B.");
+    lacks(pe_engine_chart_json(e), "one new measurement"); /* weighted, as in the app */
+    c = chart("sensitivity");
+    c.equation = "y";
+    c.curve = 2;
+    TEST_ASSERT_NOT_NULL(pe_engine_chart(e, &c));
+    has(pe_engine_chart_json(e), "At B");
+    pe_engine_free(e);
+}
+
+static void test_engine_chart_of_an_unsound_fit(void) {
+    PeEngine *e = setup("y = a*b*x", LINE);
+    start(e, "a", 1);
+    start(e, "b", 1);
+    TEST_ASSERT_TRUE(fit(e));
+    const PeEngineChart c = chart("fit");
+    TEST_ASSERT_NOT_NULL(pe_engine_chart(e, &c));
+    has(pe_engine_chart_json(e), "\"description\":\"y against x, 1 curve. Not determined: ");
+    pe_engine_free(e);
+}
+
+static void refuse_chart(PeEngineChart c, const char *fragment) {
+    PeEngine *e = runs();
+    TEST_ASSERT_TRUE(fit(e));
+    TEST_ASSERT_NULL(pe_engine_chart(e, &c));
+    const char *j = pe_engine_chart_json(e);
+    first(j, "errors", fragment);
+    has(j, "\"chart\":null");
+    pe_engine_free(e);
+}
+
+static void test_engine_refuses_bad_charts(void) {
+    PeEngineChart c = chart("pie");
+    refuse_chart(c, "fit, equation, residuals or sensitivity");
+    c = chart("fit");
+    c.equation = "q";
+    refuse_chart(c, "q is not an equation of this model. Its equations: g and y.");
+    c.equation = "g";
+    refuse_chart(c, "g is not measured");
+    c = chart("fit");
+    c.x_axis = "time";
+    refuse_chart(c, "time is not an input of this model. Its inputs: x.");
+    c = chart("sensitivity");
+    c.curve = 3;
+    refuse_chart(c, "curve");
+    c = chart("fit");
+    c.width = 5000;
+    refuse_chart(c, "2000 pixels");
+
+    PeEngine *e = setup("y = a*x", NULL); /* nothing to draw */
+    fit(e);
+    c = chart("fit");
+    TEST_ASSERT_NULL(pe_engine_chart(e, &c));
+    has(pe_engine_chart_json(e), "\"ok\":false");
+    pe_engine_free(e);
+}
+
 static void test_engine_help(void) {
     TEST_ASSERT_EQUAL_STRING((const char *)pe_help_data_format, pe_engine_help("data-format"));
     TEST_ASSERT_EQUAL_STRING((const char *)pe_help_model_language, pe_engine_help("model-language"));
@@ -411,5 +497,8 @@ void suite_engine(void) {
     RUN_TEST(test_engine_predicts_each_run);
     RUN_TEST(test_engine_refuses_bad_points);
     RUN_TEST(test_engine_unsound_predictions_have_no_limits);
+    RUN_TEST(test_engine_draws_a_chart);
+    RUN_TEST(test_engine_chart_of_an_unsound_fit);
+    RUN_TEST(test_engine_refuses_bad_charts);
     RUN_TEST(test_engine_help);
 }

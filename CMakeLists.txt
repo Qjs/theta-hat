@@ -97,10 +97,40 @@ set_target_properties(pe_session PROPERTIES C_STANDARD 99)
 target_link_libraries(pe_session PUBLIC pe_core PRIVATE pe_sym)
 pe_set_warnings(pe_session)
 
+# ---- charts: Dear ImGui and ImPlot, no window needed --------------------------
+set(CIMGUI_DIR ${CMAKE_CURRENT_SOURCE_DIR}/external/cimgui)
+set(CIMPLOT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/external/cimplot)
+set(IMGUI_DIR ${CIMGUI_DIR}/imgui)
+add_library(pe_imgui STATIC
+    ${CIMGUI_DIR}/cimgui.cpp
+    ${IMGUI_DIR}/imgui.cpp
+    ${IMGUI_DIR}/imgui_draw.cpp
+    ${IMGUI_DIR}/imgui_tables.cpp
+    ${IMGUI_DIR}/imgui_widgets.cpp
+    ${IMGUI_DIR}/imgui_demo.cpp
+    ${CIMPLOT_DIR}/cimplot.cpp
+    ${CIMPLOT_DIR}/implot/implot.cpp
+    ${CIMPLOT_DIR}/implot/implot_items.cpp
+    ${CIMPLOT_DIR}/implot/implot_demo.cpp
+)
+target_include_directories(pe_imgui SYSTEM PUBLIC ${CIMGUI_DIR} ${IMGUI_DIR} ${IMGUI_DIR}/backends ${CIMPLOT_DIR}
+    ${CIMPLOT_DIR}/implot)
+target_compile_definitions(pe_imgui PUBLIC IMGUI_DISABLE_OBSOLETE_FUNCTIONS=1)
+
+set(font_dir ${CMAKE_CURRENT_BINARY_DIR}/generated)
+pe_embed_file(${IMGUI_DIR}/misc/fonts/Karla-Regular.ttf pe_font_body ${font_dir}/font_body.c)
+pe_embed_file(${IMGUI_DIR}/misc/fonts/Roboto-Medium.ttf pe_font_title ${font_dir}/font_title.c)
+pe_embed_file(${IMGUI_DIR}/misc/fonts/Cousine-Regular.ttf pe_font_mono ${font_dir}/font_mono.c)
+add_library(pe_plot STATIC src/plot/chart.c src/plot/image.c src/plot/raster.c src/ui/theme.c ${font_dir}/font_body.c ${font_dir}/font_title.c
+    ${font_dir}/font_mono.c)
+target_include_directories(pe_plot PUBLIC src)
+target_link_libraries(pe_plot PUBLIC pe_session pe_imgui)
+pe_set_warnings(pe_plot)
+
 # ---- engine: the session behind a few plain functions, for programs ----------
 add_library(pe_engine STATIC src/engine/json.c src/engine/engine.c)
 set_target_properties(pe_engine PROPERTIES C_STANDARD 99)
-target_link_libraries(pe_engine PUBLIC pe_session)
+target_link_libraries(pe_engine PUBLIC pe_session PRIVATE pe_plot)
 target_compile_definitions(pe_engine PRIVATE PE_VERSION="${PROJECT_VERSION}")
 pe_set_warnings(pe_engine)
 
@@ -117,38 +147,18 @@ if(PE_APP)
         target_link_libraries(pe_sdl INTERFACE SDL3::SDL3 OpenGL::GL)
     endif()
 
-    set(CIMGUI_DIR ${CMAKE_CURRENT_SOURCE_DIR}/external/cimgui)
-    set(CIMPLOT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/external/cimplot)
-    set(IMGUI_DIR ${CIMGUI_DIR}/imgui)
-    add_library(pe_imgui STATIC
-        ${CIMGUI_DIR}/cimgui.cpp
+    add_library(pe_imgui_window STATIC
         ${CIMGUI_DIR}/cimgui_impl.cpp
-        ${IMGUI_DIR}/imgui.cpp
-        ${IMGUI_DIR}/imgui_draw.cpp
-        ${IMGUI_DIR}/imgui_tables.cpp
-        ${IMGUI_DIR}/imgui_widgets.cpp
-        ${IMGUI_DIR}/imgui_demo.cpp
         ${IMGUI_DIR}/backends/imgui_impl_sdl3.cpp
         ${IMGUI_DIR}/backends/imgui_impl_opengl3.cpp
-        ${CIMPLOT_DIR}/cimplot.cpp
-        ${CIMPLOT_DIR}/implot/implot.cpp
-        ${CIMPLOT_DIR}/implot/implot_items.cpp
-        ${CIMPLOT_DIR}/implot/implot_demo.cpp
     )
-    target_include_directories(pe_imgui SYSTEM PUBLIC ${CIMGUI_DIR} ${IMGUI_DIR} ${IMGUI_DIR}/backends ${CIMPLOT_DIR}
-        ${CIMPLOT_DIR}/implot)
-    target_compile_definitions(pe_imgui PUBLIC CIMGUI_USE_SDL3 CIMGUI_USE_OPENGL3 IMGUI_DISABLE_OBSOLETE_FUNCTIONS=1)
+    target_compile_definitions(pe_imgui_window PUBLIC CIMGUI_USE_SDL3 CIMGUI_USE_OPENGL3)
     # The backends need C linkage so cimgui_impl.h can call them from C.
-    target_compile_definitions(pe_imgui PRIVATE "IMGUI_IMPL_API=extern \"C\"")
+    target_compile_definitions(pe_imgui_window PRIVATE "IMGUI_IMPL_API=extern \"C\"")
     if(EMSCRIPTEN)
-        target_compile_definitions(pe_imgui PUBLIC IMGUI_IMPL_OPENGL_ES3)
+        target_compile_definitions(pe_imgui_window PUBLIC IMGUI_IMPL_OPENGL_ES3)
     endif()
-    target_link_libraries(pe_imgui PUBLIC pe_sdl)
-
-    set(generated ${CMAKE_CURRENT_BINARY_DIR}/generated)
-    pe_embed_file(${IMGUI_DIR}/misc/fonts/Karla-Regular.ttf pe_font_body ${generated}/font_body.c)
-    pe_embed_file(${IMGUI_DIR}/misc/fonts/Roboto-Medium.ttf pe_font_title ${generated}/font_title.c)
-    pe_embed_file(${IMGUI_DIR}/misc/fonts/Cousine-Regular.ttf pe_font_mono ${generated}/font_mono.c)
+    target_link_libraries(pe_imgui_window PUBLIC pe_imgui pe_sdl)
 
     add_executable(parameter-estimation
         src/main.c
@@ -160,13 +170,9 @@ if(PE_APP)
         src/ui/params_pane.c
         src/ui/plots.c
         src/ui/status_pane.c
-        src/ui/theme.c
         src/platform/files.c
-        ${generated}/font_body.c
-        ${generated}/font_title.c
-        ${generated}/font_mono.c
     )
-    target_link_libraries(parameter-estimation PRIVATE pe_session pe_core pe_imgui pe_sdl)
+    target_link_libraries(parameter-estimation PRIVATE pe_plot pe_session pe_core pe_imgui_window pe_sdl)
     pe_set_warnings(parameter-estimation)
     if(EMSCRIPTEN)
         set(shell ${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html)

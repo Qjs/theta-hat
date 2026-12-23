@@ -22,9 +22,11 @@ add_executable(pe_tests
     test_plotdata.c
     test_json.c
     test_engine.c
+    test_raster.c
+    test_image.c
 )
 target_include_directories(pe_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(pe_tests PRIVATE pe_engine pe_session pe_core pe_sym unity::framework)
+target_link_libraries(pe_tests PRIVATE pe_engine pe_plot pe_session pe_core pe_sym unity::framework)
 target_compile_definitions(pe_tests PRIVATE PE_TEST_DATA="${CMAKE_SOURCE_DIR}/tests/data")
 pe_set_warnings(pe_tests)
 
@@ -57,17 +59,19 @@ else()
     list(TRANSFORM session_sources PREPEND ${CMAKE_SOURCE_DIR}/ REGEX "^src/")
     get_target_property(engine_sources pe_engine SOURCES)
     list(TRANSFORM engine_sources PREPEND ${CMAKE_SOURCE_DIR}/)
+    get_target_property(plot_sources pe_plot SOURCES)
+    list(TRANSFORM plot_sources PREPEND ${CMAKE_SOURCE_DIR}/ REGEX "^src/")
     get_target_property(test_sources pe_tests SOURCES)
     get_target_property(sym_includes pe_sym INCLUDE_DIRECTORIES)
     list(TRANSFORM core_sources PREPEND ${CMAKE_SOURCE_DIR}/)
     list(TRANSFORM sym_sources PREPEND ${CMAKE_SOURCE_DIR}/)
-    add_executable(pe_tests_sanitized ${core_sources} ${sym_sources} ${session_sources} ${engine_sources} ${test_sources})
+    add_executable(pe_tests_sanitized ${core_sources} ${sym_sources} ${session_sources} ${engine_sources} ${plot_sources} ${test_sources})
     target_include_directories(pe_tests_sanitized PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR})
     target_include_directories(pe_tests_sanitized SYSTEM PRIVATE ${sym_includes})
     target_compile_definitions(pe_tests_sanitized PRIVATE PE_TEST_DATA="${CMAKE_SOURCE_DIR}/tests/data"
         PE_VERSION="${PROJECT_VERSION}")
     target_compile_options(pe_tests_sanitized PRIVATE -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all)
     target_link_options(pe_tests_sanitized PRIVATE -fsanitize=address,undefined)
-    target_link_libraries(pe_tests_sanitized PRIVATE symengine unity::framework m)
+    target_link_libraries(pe_tests_sanitized PRIVATE pe_imgui symengine unity::framework m)
     add_test(NAME pe.sanitized COMMAND pe_tests_sanitized)
 endif()

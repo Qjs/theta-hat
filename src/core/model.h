@@ -39,6 +39,9 @@ typedef struct {
 bool pe_model_build(const PeProgram *p, const char *const *cols, int ncols, PeModel *out, PeDiags *errors, PeDiags *hints);
 void pe_model_free(PeModel *m);
 const PeSymbol *pe_model_find(const PeModel *m, const char *name);
+static inline const char *pe_equation_name(const PeModel *m, int eq) { return m->sym[m->eq_sym[eq]].name; }
+static inline bool pe_equation_measured(const PeModel *m, int eq) { return m->sym[m->eq_sym[eq]].is_output; }
+static inline const char *pe_input_name(const PeModel *m, int k) { return m->sym[m->input_sym[k]].name; }
 
 #ifdef __cplusplus
 }
