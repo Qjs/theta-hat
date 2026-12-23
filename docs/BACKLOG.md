@@ -17,7 +17,7 @@ Known gaps, found in review and not yet fixed:
 
 Still to do, in its own change and only with the owner's agreement: remove the original demo (`src/app.c`, `src/fit.*`, `web/index.html`, `web/main.mjs`, `web/bridge.mjs`, `tests/test.c`, `tests/smoke.mjs`, `Makefile`) and its rules in `AGENTS.md`.
 
-## Stage 1b · MCP server · built, awaiting acceptance
+## Stage 1b · MCP server · merged 2026-12-23
 
 Let an AI agent send data and a model and get back numbers, text and a plot, using the same engine. See section 8a of the design.
 
