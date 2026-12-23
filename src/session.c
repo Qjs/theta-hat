@@ -31,6 +31,7 @@ struct PeSession {
     PeFitStatus status;
     int iterations;
     double sse, level;
+    unsigned version;
     double *params, *lo, *hi; /* one block of 3 x nfree, NULL without a result */
     PeStats stats;
     bool has_stats;
@@ -130,6 +131,7 @@ static void make_rows(PeSession *s) {
 static PeProblem problem(const PeSession *s) { return (PeProblem){&s->model, &s->tape, &s->data}; }
 
 static void drop_result(PeSession *s) {
+    s->version++;
     free(s->params);
     s->params = s->lo = s->hi = NULL;
     if (s->has_stats) pe_stats_free(&s->stats);
@@ -175,6 +177,7 @@ static void check_ready(PeSession *s) {
 }
 
 static void rebind(PeSession *s) {
+    s->version++;
     pe_dataset_free(&s->data);
     pe_diag_clear(&s->data_errors);
     s->bound = s->compiled && s->table.nrow && pe_bind(&s->model, &s->table, &s->data, &s->data_errors);
@@ -307,6 +310,7 @@ static void build_stats(PeSession *s) {
 void pe_session_set_level(PeSession *s, double level) {
     if (!(level > 0 && level < 1) || level == s->level) return;
     s->level = level;
+    s->version++;
     if (s->has_stats) build_stats(s);
 }
 
@@ -386,6 +390,7 @@ static void take_result(PeSession *s) {
                  "With these start values, %s or its slope has no finite value at %s. Change the start values, then fit again.",
                  name, where);
     } else {
+        s->version++;
         s->params = malloc((size_t)n * 3 * sizeof *s->params);
         if (s->params) {
             s->lo = s->params + n;
@@ -446,6 +451,7 @@ void pe_session_cancel(PeSession *s) {
 
 void pe_session_view(const PeSession *s, PeView *v) {
     memset(v, 0, sizeof *v);
+    v->version = s->version;
     v->model = s->compiled ? &s->model : NULL;
     v->tape = s->compiled ? &s->tape : NULL;
     v->deriv_text = s->compiled ? s->deriv : NULL;

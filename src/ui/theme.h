@@ -13,7 +13,7 @@ typedef enum {
 
 ImVec4_c ui_color(UiColor c);
 ImU32 ui_color32(UiColor c);
-ImVec4_c ui_series_color(int i); /* distinct, also for colour-blind readers; repeats after 8 */
+ImVec4_c ui_series_color(int i); /* neighbours are distinct for colour-blind readers; repeats after 8 */
 
 /* Load fonts and colours. Call once after creating the contexts, then ui_theme_set to switch. */
 void ui_theme_init(float scale);

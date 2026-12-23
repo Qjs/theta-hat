@@ -23,5 +23,6 @@ int main(void) {
     suite_highlight();
     suite_help();
     suite_import();
+    suite_plotdata();
     return UNITY_END();
 }

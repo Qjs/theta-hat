@@ -29,10 +29,10 @@ ImU32 ui_color32(UiColor c) { return igGetColorU32_Vec4(ui_color(c)); }
 bool ui_theme_is_dark(void) { return dark_now; }
 
 ImVec4_c ui_series_color(int i) {
-    static const ImVec4_c light[8] = {RGB(0x0B62C4), RGB(0xC2510C), RGB(0x00826A), RGB(0xA6478A),
-                                      RGB(0x8A6A00), RGB(0x3E8FC9), RGB(0x6B4FBB), RGB(0x5F6873)};
-    static const ImVec4_c dark[8] = {RGB(0x6CB2FF), RGB(0xFF9A5C), RGB(0x3ECFB0), RGB(0xEE9AD0),
-                                     RGB(0xE5C84C), RGB(0x9AD6FF), RGB(0xBBA6FF), RGB(0xAEB7C2)};
+    static const ImVec4_c light[8] = {RGB(0x257DE0), RGB(0xF47230), RGB(0x00B894), RGB(0xF2A600),
+                                      RGB(0xEE7FAC), RGB(0x008A17), RGB(0x6A4CE2), RGB(0xEC4647)};
+    static const ImVec4_c dark[8] = {RGB(0x338CED), RGB(0xE76624), RGB(0x00A888), RGB(0xD28E05),
+                                      RGB(0xE24D8B), RGB(0x0AAC23), RGB(0x9887EF), RGB(0xEB6263)};
     return (dark_now ? dark : light)[i % 8];
 }
 
@@ -76,6 +76,8 @@ void ui_theme_set(bool dark) {
     ImPlotStyle *p = ImPlot_GetStyle();
     if (dark) ImPlot_StyleColorsDark(p);
     else ImPlot_StyleColorsLight(p);
+    p->FitPadding = (ImVec2_c){0.03f, 0.06f};
+    p->PlotPadding = (ImVec2_c){6, 6};
     p->Colors[ImPlotCol_FrameBg] = (ImVec4_c){0, 0, 0, 0};
     p->Colors[ImPlotCol_PlotBg] = field;
     p->Colors[ImPlotCol_PlotBorder] = line;

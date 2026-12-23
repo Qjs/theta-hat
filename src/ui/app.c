@@ -4,6 +4,8 @@
 #include "ui/data_pane.h"
 #include "ui/editor.h"
 #include "ui/help.h"
+#include "ui/params_pane.h"
+#include "ui/plots.h"
 #include "ui/status_pane.h"
 #include "ui/theme.h"
 
@@ -11,7 +13,7 @@
 
 static PeSession *session;
 /* Shares given to the left column, the editor, the plots, and the data table within the rest. */
-static float split_x = 0.40f, split_left = 0.58f, split_right = 0.45f, split_data = 0.55f;
+static float split_x = 0.40f, split_left = 0.58f, split_right = 0.5f, split_data = 0.5f;
 static bool own_work;        /* the user changed something since an example was loaded */
 static int wanted_example = -1; /* waiting for the user to agree */
 
@@ -141,13 +143,13 @@ void pe_app_frame(void) {
     split_data = clamp_share(split_data, rest, least * 0.7f);
     const float plots = split_right * room.y - gap / 2, below = at.y + plots + gap, data = split_data * rest - gap / 2;
     igSetCursorScreenPos((ImVec2_c){x, at.y});
-    if (ui_pane_begin("Plots", right, plots)) ui_text(UI_DIM, "Coming next.");
+    if (ui_pane_begin("Plots", right, plots)) pe_plots_draw(session);
     ui_pane_end();
     igSetCursorScreenPos((ImVec2_c){x, below});
     if (ui_pane_begin("Data", right, data) && pe_data_pane_draw(session)) own_work = true;
     ui_pane_end();
     igSetCursorScreenPos((ImVec2_c){x, below + data + gap});
-    if (ui_pane_begin("Parameters", right, at.y + room.y - below - data - gap)) ui_text(UI_DIM, "Coming next.");
+    if (ui_pane_begin("Parameters", right, at.y + room.y - below - data - gap) && pe_params_pane_draw(session)) own_work = true;
     ui_pane_end();
 
     igPushStyleColor_Vec4(ImGuiCol_Separator, (ImVec4_c){0, 0, 0, 0});

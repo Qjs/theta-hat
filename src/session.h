@@ -44,6 +44,7 @@ void pe_session_cancel(PeSession *s);
 /* Read-only; valid until the next call that changes the session. Pointers are NULL when there is
  * nothing current to show. */
 typedef struct {
+    unsigned version; /* changes whenever the model, data, parameters or intervals do */
     const PeModel *model;
     const PeTape *tape;
     const PeTable *table;

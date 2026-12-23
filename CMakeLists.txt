@@ -37,6 +37,7 @@ add_library(pe_core STATIC
     src/core/stats.c
     src/core/highlight.c
     src/core/helptext.c
+    src/core/plotdata.c
 )
 target_include_directories(pe_core PUBLIC src)
 set_target_properties(pe_core PROPERTIES C_STANDARD 99)
@@ -149,6 +150,8 @@ if(PE_APP)
         src/ui/editor.c
         src/ui/help.c
         src/ui/import_preview.c
+        src/ui/params_pane.c
+        src/ui/plots.c
         src/ui/status_pane.c
         src/ui/theme.c
         src/platform/files.c

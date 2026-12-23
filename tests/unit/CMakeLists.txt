@@ -19,6 +19,7 @@ add_executable(pe_tests
     test_highlight.c
     test_help.c
     test_import.c
+    test_plotdata.c
 )
 target_include_directories(pe_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(pe_tests PRIVATE pe_session pe_core pe_sym unity::framework)
