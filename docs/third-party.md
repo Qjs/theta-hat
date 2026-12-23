@@ -1,6 +1,6 @@
 # Third-party software
 
-Versions are pinned: submodules by commit, downloads by checksum or toolchain version. When you publish a build, include the licence text of everything marked "in the app".
+Versions are pinned: submodules by commit, downloads by checksum or toolchain version. When you publish a build, include the licence text of everything marked "in the app". The MCP server contains the same components except SDL, and the build puts their texts in `build-web/mcp/licences`, which also serves for the web app once SDL's is added.
 
 | Component | Version | Licence | Used for | In the app |
 |---|---|---|---|---|
@@ -16,5 +16,6 @@ Versions are pinned: submodules by commit, downloads by checksum or toolchain ve
 | Karla Regular | with Dear ImGui | SIL OFL 1.1 | Body text | yes |
 | Cousine Regular | with Dear ImGui | SIL OFL 1.1 | Model editor | yes |
 | Roboto Medium | with Dear ImGui | Apache-2.0 | Pane titles | yes |
+| [MCP TypeScript client](https://github.com/modelcontextprotocol/typescript-sdk) and its 13 dependencies | 2.6.0, `tests/mcp/official/package-lock.json` | see each package | One compatibility test of the MCP server | no |
 | [Unity](https://github.com/ThrowTheSwitch/Unity) | 2.7.0, `b6763fb` | MIT, `external/Unity/LICENSE.txt` | Tests | no |
 | [NIST StRD](https://www.itl.nist.gov/div898/strd/) data | retrieved 2026-12-23 | US government work | Reference fits in `tests/data/nist` | no |

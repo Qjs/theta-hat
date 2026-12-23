@@ -63,6 +63,8 @@ jobs:
           path: .ccache
           key: web-5.0.0-${{ env.SYMENGINE }}-${{ hashFiles('CMakeLists.txt') }}
           restore-keys: web-5.0.0-${{ env.SYMENGINE }}-
+      # The official MCP client, used by one test and by nothing that is shipped.
+      - run: npm ci --ignore-scripts --prefix tests/mcp/official
       - run: emcmake cmake -S . -B build-web -DCMAKE_BUILD_TYPE=Release -DPE_WARNINGS_AS_ERRORS=ON
       - run: cmake --build build-web -j4
       - run: ctest --test-dir build-web --output-on-failure -j4

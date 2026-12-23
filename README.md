@@ -1,9 +1,11 @@
 # Parameter Estimation · QED Laboratory
 
-Fit your own equations to your own data, in the browser. Type a model, load a CSV file, and get estimates with confidence and prediction intervals, residuals and sensitivities. Everything runs on your computer: there is no server, no account and no telemetry.
+Fit your own equations to your own data, in the browser. Type a model, load a CSV file, and get estimates with confidence and prediction intervals, residuals and sensitivities. Everything runs on your computer: there is no hosted server, no account and no telemetry.
 
     rate = Vmax*substrate/(Km_app + substrate)
     Km_app = Km*(1 + inhibitor/Ki)
+
+AI agents can use the same engine through a [local MCP server](docs/mcp.md): they send a model and data, and get text, numbers or a graph back.
 
 Names that match a data column are inputs or measurements. Every other name is a parameter to fit. Nothing in the program is specific to one field; the four bundled examples are only examples.
 
@@ -21,6 +23,8 @@ You need CMake 3.25 or newer, a C17 and C++17 compiler, Node 22 or newer for the
     python3 -m http.server 8123 --bind 127.0.0.1 --directory build-web
 
 Open http://127.0.0.1:8123/parameter-estimation.html. To publish the app, copy `parameter-estimation.html`, `.js` and `.wasm` to any static host, together with the licence texts named in [docs/third-party.md](docs/third-party.md). The three files are about 1 MB compressed.
+
+**MCP server.** The web build also makes `build-web/mcp`, a complete folder that needs only Node 22.13 or newer. [docs/mcp.md](docs/mcp.md) shows how to connect it to an agent. For its test with the official MCP client, run `npm ci --ignore-scripts --prefix tests/mcp/official` and configure again.
 
 **Desktop app and tests.** Install SDL3 and OpenGL development files, then:
 

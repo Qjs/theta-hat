@@ -4,13 +4,13 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {after, test} from 'node:test';
 import {MCP} from './built.mjs';
-import {startServer} from './client.mjs';
+import {confine, startServer} from './client.mjs';
 
 const {check} = await import(`${MCP}/schema.mjs`);
 const examples = path.resolve(import.meta.dirname, '../../examples');
 const temp = mkdtempSync(path.join(tmpdir(), 'pe-tools-'));
 writeFileSync(path.join(temp, 'line.csv'), 'x,y\n1,3.1\n2,4.9\n3,7.2\n4,8.8\n5,11.1\n');
-const s = startServer(['--allow', temp, '--allow', examples]);
+const s = startServer(['--allow', temp, '--allow', examples], confine([temp, examples])); // writes nothing, starts no program, reads nothing else
 after(async () => { await s.stop(); rmSync(temp, {recursive: true, force: true}); });
 
 const listed = (await s.request('tools/list')).result.tools;

@@ -5,6 +5,9 @@ import {MCP} from './built.mjs';
 
 const META = {_meta: {'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientCapabilities': {}}};
 
+/** Node options that let the server read its own folder and these, start threads, and nothing else. */
+export const confine = folders => ['--permission', '--allow-worker', ...[MCP, ...folders].map(f => `--allow-fs-read=${f}`)];
+
 export function startServer(args = [], nodeArgs = []) {
   const child = spawn(process.execPath, [...nodeArgs, path.join(MCP, 'server.mjs'), ...args], {stdio: ['pipe', 'pipe', 'pipe']});
   const waits = new Map(), messages = [];

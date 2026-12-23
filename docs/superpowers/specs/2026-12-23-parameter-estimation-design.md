@@ -1,6 +1,6 @@
 # Parameter Estimation: design
 
-Status: approved by Quincy, 2026-12-23, except section 8a and stage 1b (agent access), added afterwards from Quincy's question and awaiting their approval. Items marked **(call)** were chosen by the author, not requested; correct any that are wrong.
+Status: approved by Quincy, 2026-12-23, and section 8a with stage 1b (agent access), added afterwards from Quincy's question, on the same day with its plan. Items marked **(call)** were chosen by the author, not requested; correct any that are wrong.
 
 ## 1. Intent
 

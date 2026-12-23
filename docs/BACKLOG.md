@@ -10,14 +10,14 @@ Editor, CSV import, SymEngine derivatives, least squares, identifiability, sensi
 
 Known gaps, found in review and not yet fixed:
 
-- Several starts work in the solver but have no control in the app.
-- The correlation matrix is worked out but not shown.
+- Several starts work in the solver and through MCP but have no control in the app.
+- The correlation matrix is worked out and given through MCP but not shown in the app.
 - With measured columns of very different size, a parameter that affects only the small one can be reported as having no effect.
 - From a start very far away, a nearly flat parameter can stall the whole fit. The app says so and asks for other starts.
 
 Still to do, in its own change and only with the owner's agreement: remove the original demo (`src/app.c`, `src/fit.*`, `web/index.html`, `web/main.mjs`, `web/bridge.mjs`, `tests/test.c`, `tests/smoke.mjs`, `Makefile`) and its rules in `AGENTS.md`.
 
-## Stage 1b · MCP server · in progress
+## Stage 1b · MCP server · built, awaiting acceptance
 
 Let an AI agent send data and a model and get back numbers, text and a plot, using the same engine. See section 8a of the design.
 

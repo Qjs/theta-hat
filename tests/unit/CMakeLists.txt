@@ -40,6 +40,11 @@ if(EMSCRIPTEN)
     file(GLOB mcp_tests CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/tests/mcp/*.test.mjs)
     add_test(NAME pe.mcp COMMAND node --test ${mcp_tests})
     set_tests_properties(pe.mcp PROPERTIES ENVIRONMENT PE_MCP_DIR=${CMAKE_BINARY_DIR}/mcp)
+    # With the official client, once it is there: npm ci --prefix tests/mcp/official
+    if(EXISTS ${CMAKE_SOURCE_DIR}/tests/mcp/official/node_modules)
+        add_test(NAME pe.mcp.official COMMAND node --test ${CMAKE_SOURCE_DIR}/tests/mcp/official/client.test.mjs)
+        set_tests_properties(pe.mcp.official PROPERTIES ENVIRONMENT PE_MCP_DIR=${CMAKE_BINARY_DIR}/mcp)
+    endif()
 else()
     add_test(NAME pe.unit COMMAND pe_tests)
 

@@ -152,7 +152,10 @@ if(EMSCRIPTEN)
     file(GLOB mcp_sources CONFIGURE_DEPENDS mcp/*.mjs mcp/package.json)
     set(mcp_licences
         SymEngine external/symengine/LICENSE cimgui external/cimgui/LICENSE Dear-ImGui external/cimgui/imgui/LICENSE.txt
-        cimplot external/cimplot/LICENSE ImPlot external/cimplot/implot/LICENSE)
+        cimplot external/cimplot/LICENSE ImPlot external/cimplot/implot/LICENSE fonts-OFL docs/licences/fonts-OFL.txt
+        Emscripten ${EMSCRIPTEN_ROOT_PATH}/LICENSE musl ${EMSCRIPTEN_ROOT_PATH}/system/lib/libc/musl/COPYRIGHT
+        # Holds the whole Apache License 2.0, which Roboto needs too.
+        libcxx-and-Apache-2.0 ${EMSCRIPTEN_ROOT_PATH}/system/lib/libcxx/LICENSE.TXT)
     set(mcp_copies "")
     foreach(file ${mcp_sources})
         get_filename_component(name ${file} NAME)
@@ -164,7 +167,10 @@ if(EMSCRIPTEN)
         configure_file(${file} ${mcp_dir}/licences/${name}.txt COPYONLY)
     endwhile()
     configure_file(docs/third-party.md ${mcp_dir}/licences/third-party.md COPYONLY)
-    add_custom_target(pe-mcp ALL DEPENDS ${mcp_copies} pe-engine)
+    # Boost is downloaded while building, so its text can only be copied afterwards.
+    add_custom_target(pe-mcp ALL DEPENDS ${mcp_copies} COMMAND ${CMAKE_COMMAND} -E copy
+        ${PE_SYMENGINE_BUILD}/boost_multiprecision-prefix/src/boost_multiprecision/LICENSE ${mcp_dir}/licences/Boost.txt)
+    add_dependencies(pe-mcp pe-engine)
 endif()
 
 # ---- window: cimgui, cimplot, SDL3 and OpenGL -------------------------------
