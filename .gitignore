@@ -1,0 +1,4 @@
+/build/
+/web/fit.wasm
+/.venv/
+*.o

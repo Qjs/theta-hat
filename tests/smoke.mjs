@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {load} from '../web/bridge.mjs';
+const fit = await load(await readFile('web/fit.wasm'));
+assert.match(fit('0,1\n1,3\n2,5',0), /a<strong>2<\/strong>/);
+assert.match(fit('0,5\n1,3\n2,2\n3,1.5',1), /k<strong>0.6931472/);
+assert.match(fit('1,2\0',0),/NUL/);
+assert.match(fit('<script>',0),/Expected/);
+const rows = Array.from({length:2048},(_,i)=>i+','+i).join('\n');
+assert.match(fit(rows,0),/2048 observations/);
+assert.match(fit(rows+'\n0,0',0),/Too many/);
+assert.match(fit('a'.repeat(131073),0),/128 KiB/);
+console.log('WASM tests passed');
