@@ -1,5 +1,6 @@
 #include "ui/app.h"
 #include "platform/files.h"
+#include "q_util.h"
 #include "session.h"
 #include "ui/data_pane.h"
 #include "ui/editor.h"
@@ -13,7 +14,7 @@
 
 static PeSession *session;
 /* Shares given to the left column, the editor, the plots, and the data table within the rest. */
-static float split_x = 0.40f, split_left = 0.58f, split_right = 0.5f, split_data = 0.5f;
+static f32 split_x = 0.40f, split_left = 0.58f, split_right = 0.5f, split_data = 0.5f;
 static bool own_work;        /* the user changed something since an example was loaded */
 static int wanted_example = -1; /* waiting for the user to agree */
 
@@ -102,16 +103,16 @@ static void menu(void) {
 }
 
 /* A draggable gap between two panes. share is the first pane's part of total. */
-static void splitter(const char *name, ImVec2_c at, ImVec2_c size, bool upright, float *share, float total, float least) {
+static void splitter(const char *name, ImVec2_c at, ImVec2_c size, bool upright, f32 *share, f32 total, f32 least) {
     const ImRect_c box = {at, {at.x + size.x, at.y + size.y}};
-    float a = *share * total, b = total - a;
+    f32 a = *share * total, b = total - a;
     const ImGuiID id = igGetID_Str(name);
     igItemAdd(box, id, NULL, ImGuiItemFlags_NoNav);
     if (igSplitterBehavior(box, id, upright ? ImGuiAxis_X : ImGuiAxis_Y, &a, &b, least, least, 3, 0, 0)) *share = a / total;
 }
 
-static float clamp_share(float share, float total, float least) {
-    const float low = least / total;
+static f32 clamp_share(f32 share, f32 total, f32 least) {
+    const f32 low = least / total;
     return share < low ? low : share > 1 - low ? 1 - low : share;
 }
 
@@ -127,21 +128,21 @@ void pe_app_frame(void) {
     igBegin("main", NULL, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                               ImGuiWindowFlags_NoBringToFrontOnFocus);
     igPopStyleVar(1);
-    const float gap = 6, least = 140;
+    const f32 gap = 6, least = 140;
     const ImVec2_c at = igGetCursorScreenPos(), room = igGetContentRegionAvail();
     split_x = clamp_share(split_x, room.x, 320);
     split_left = clamp_share(split_left, room.y, least);
-    const float left = split_x * room.x - gap / 2, right = room.x - left - gap, top = split_left * room.y - gap / 2;
+    const f32 left = split_x * room.x - gap / 2, right = room.x - left - gap, top = split_left * room.y - gap / 2;
 
     if (ui_pane_begin("Model", left, top) && pe_editor_draw(session)) own_work = true;
     ui_pane_end();
     igSetCursorScreenPos((ImVec2_c){at.x, at.y + top + gap});
     if (ui_pane_begin("Status", left, room.y - top - gap)) pe_status_pane_draw(session);
     ui_pane_end();
-    const float x = at.x + left + gap, rest = room.y - split_right * room.y;
+    const f32 x = at.x + left + gap, rest = room.y - split_right * room.y;
     split_right = clamp_share(split_right, room.y, least);
     split_data = clamp_share(split_data, rest, least * 0.7f);
-    const float plots = split_right * room.y - gap / 2, below = at.y + plots + gap, data = split_data * rest - gap / 2;
+    const f32 plots = split_right * room.y - gap / 2, below = at.y + plots + gap, data = split_data * rest - gap / 2;
     igSetCursorScreenPos((ImVec2_c){x, at.y});
     if (ui_pane_begin("Plots", right, plots)) pe_plots_draw(session);
     ui_pane_end();

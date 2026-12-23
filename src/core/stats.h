@@ -1,19 +1,19 @@
-#ifndef PE_STATS_H
-#define PE_STATS_H
+#pragma once
 
 #include "core/fit.h"
+#include "q_util.h"
 
 /* Quantile of Student's t. NaN unless 0 < p < 1 and df > 0. */
-double pe_t_quantile(double p, double df);
+f64 pe_t_quantile(f64 p, f64 df);
 
 /* How well the data determine a fitted model, from its linearization at the estimates. */
 typedef struct {
     int nfree, nobs, rank;
-    double df;   /* nobs - rank */
-    double s2;   /* residual variance for weight 1; NaN when df is 0 */
-    double cond; /* of the scaled Jacobian; infinite when rank < nfree */
+    f64 df;   /* nobs - rank */
+    f64 s2;   /* residual variance for weight 1; NaN when df is 0 */
+    f64 cond; /* of the scaled Jacobian; infinite when rank < nfree */
     /* By free parameter; NULL when intervals_ok is false. cov and corr are nfree x nfree. */
-    double *se, *lo, *hi, *cov, *corr;
+    f64 *se, *lo, *hi, *cov, *corr;
     bool intervals_ok;
     char why_not[320];
 } PeStats;
@@ -21,16 +21,15 @@ typedef struct {
 /* free: fitted parameters; lo and hi: their bounds, or NULL; level: such as 0.95. Warnings name
  * parameters the data cannot determine or barely tell apart. Returns false, with a message, only
  * when nothing could be computed. */
-bool pe_stats_build(const PeProblem *p, const double *free, const double *lo, const double *hi, double sse, double level,
-                    PeStats *out, PeDiags *warnings);
+bool pe_stats_build(const PeProblem *p, const f64 *free, const f64 *lo, const f64 *hi, f64 sse, f64 level, PeStats *out, PeDiags *warnings);
 void pe_stats_free(PeStats *s);
 
 /* A curve of equation eq over one input, for one run. held gives every input's value; the entry
  * for the moving input is ignored. */
 typedef struct {
     int eq, input, run;
-    const double *held;
-    double from, to;
+    const f64 *held;
+    f64 from, to;
     int n;
 } PeBandRequest;
 
@@ -38,7 +37,5 @@ typedef struct {
  * for one new measurement of weight 1 in this run, only where the equation is measured. sens is
  * n x nfree and holds parameter * dy/dparameter. Any output may be NULL. Values that do not exist
  * are NaN. s may be NULL when ci and pi are. Returns false for a bad request or no memory. */
-bool pe_band(const PeProblem *p, const double *free, const PeStats *s, double level, const PeBandRequest *r, double *x,
-             double *y, double *ci, double *pi, double *sens);
-
-#endif
+bool pe_band(const PeProblem *p, const f64 *free, const PeStats *s, f64 level, const PeBandRequest *r, f64 *x,
+             f64 *y, f64 *ci, f64 *pi, f64 *sens);

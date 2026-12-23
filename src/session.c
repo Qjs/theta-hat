@@ -1,5 +1,6 @@
 #include "session.h"
 #include "examples.h"
+#include "q_util.h"
 #include "sym/sym.h"
 
 #include <math.h>
@@ -30,9 +31,9 @@ struct PeSession {
     bool started;
     PeFitStatus status;
     int iterations;
-    double sse, level;
-    unsigned version;
-    double *params, *lo, *hi; /* one block of 3 x nfree, NULL without a result */
+    f64 sse, level;
+    u32 version;
+    f64 *params, *lo, *hi; /* one block of 3 x nfree, NULL without a result */
     PeStats stats;
     bool has_stats;
     char note[320], why[160];
@@ -56,7 +57,7 @@ static void put(Text *t, const char *fmt, ...) {
             t->n += (size_t)need;
             return;
         }
-        const size_t cap = (t->cap + (size_t)(need < 0 ? 0 : need) + 64) * 2;
+        const size_t cap = (t->cap + (size_t)MAX(need, 0) + 64) * 2;
         char *s = need < 0 ? NULL : realloc(t->s, cap);
         if (!s) {
             t->failed = true;
@@ -307,7 +308,7 @@ static void build_stats(PeSession *s) {
     s->has_stats = pe_stats_build(&p, s->params, s->lo, s->hi, s->sse, s->level, &s->stats, &s->warnings);
 }
 
-void pe_session_set_level(PeSession *s, double level) {
+void pe_session_set_level(PeSession *s, f64 level) {
     if (!(level > 0 && level < 1) || level == s->level) return;
     s->level = level;
     s->version++;
@@ -331,9 +332,9 @@ static const char *operation_name(PeOp op) {
 }
 
 /* Compare the compiled model with the user's own expressions at every row. */
-static bool crosscheck(PeSession *s, const double *values) {
+static bool crosscheck(PeSession *s, const f64 *values) {
     const PeProblem p = problem(s);
-    double in[PE_MAX_INPUTS + PE_MAX_PARAMS];
+    f64 in[PE_MAX_INPUTS + PE_MAX_PARAMS];
     const int ni = s->model.ninput;
     int index[PE_MAX_PARAMS], last_run = -1;
     for (int r = 0; r < s->data.nrow; r++) {
@@ -368,7 +369,7 @@ bool pe_session_fit(PeSession *s, const PeFitOptions *o) {
     s->started = false;
     const PeProblem p = problem(s);
     const int n = pe_problem_nfree(&p);
-    double *v = malloc((size_t)(3 * n + 1) * sizeof *v);
+    f64 *v = malloc((size_t)(3 * n + 1) * sizeof *v);
     if (!v) {
         snprintf(s->note, sizeof s->note, "There is not enough memory for this fit.");
         return false;
@@ -449,12 +450,12 @@ static void take_result(PeSession *s) {
     if (s->status == PE_FIT_CONVERGED || s->status == PE_FIT_RANK_DEFICIENT) build_stats(s);
 }
 
-void pe_session_tick(PeSession *s, double budget_ms) {
+void pe_session_tick(PeSession *s, f64 budget_ms) {
     if (!s->fit) return;
     const clock_t begin = clock();
     do {
         s->status = pe_fit_step(s->fit, 1);
-    } while (s->status == PE_FIT_RUNNING && (double)(clock() - begin) * 1000 / CLOCKS_PER_SEC < budget_ms);
+    } while (s->status == PE_FIT_RUNNING && (f64)(clock() - begin) * 1000 / CLOCKS_PER_SEC < budget_ms);
     s->iterations = pe_fit_iterations(s->fit);
     s->sse = pe_fit_sse(s->fit);
     if (s->status != PE_FIT_RUNNING) take_result(s);

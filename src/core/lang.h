@@ -1,10 +1,7 @@
-#ifndef PE_LANG_H
-#define PE_LANG_H
+#pragma once
 
 #include "core/diag.h"
-
-#include <stdbool.h>
-#include <stddef.h>
+#include "q_util.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -22,7 +19,7 @@ typedef enum {
 typedef struct {
     PeOp op;
     int a, b, c; /* children, -1 when absent */
-    double num;  /* PE_NUM */
+    f64 num;     /* PE_NUM */
     int name;    /* PE_NAME */
     int line, col, len;
 } PeNode;
@@ -53,11 +50,11 @@ void pe_program_free(PeProgram *p);
 
 /* Evaluate the user's own tree. name_values is indexed by name. Returns false and the node that
  * failed when a needed operation has no finite result. */
-bool pe_direct_eval(const PeProgram *p, int node, const double *name_values, double *out, int *bad_node);
+bool pe_direct_eval(const PeProgram *p, int node, const f64 *name_values, f64 *out, int *bad_node);
 /* The same, also reporting the largest finite magnitude met on the way, to judge rounding error.
  * Values too large to store count as infinity here, as they do in the tape: 1/(1 + exp(800)) is 0. */
-bool pe_direct_eval_scaled(const PeProgram *p, int node, const double *name_values, double *out, int *bad_node,
-                           double *largest);
+bool pe_direct_eval_scaled(const PeProgram *p, int node, const f64 *name_values, f64 *out, int *bad_node,
+                           f64 *largest);
 
 /* First node of a node's contiguous subtree. */
 int pe_subtree_first(const PeProgram *p, int node);
@@ -71,5 +68,4 @@ const char *pe_function_name(int i);
 
 #ifdef __cplusplus
 }
-#endif
 #endif

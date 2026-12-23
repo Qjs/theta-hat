@@ -1,5 +1,4 @@
-#ifndef PE_DIAG_H
-#define PE_DIAG_H
+#pragma once
 
 #ifdef __cplusplus
 extern "C" {
@@ -30,5 +29,4 @@ void pe_diag_help(PeDiags *d, const char *heading);
 
 #ifdef __cplusplus
 }
-#endif
 #endif

@@ -1,4 +1,5 @@
 #include "helpers.h"
+#include "q_util.h"
 #include "sym/sym.h"
 #include "unity.h"
 #include <math.h>
@@ -54,12 +55,12 @@ int case_index(const Case *c, const char *param, int run) {
 }
 
 PeFit *case_fit(Case *c, PeFitStatus *status, ...) {
-    double start[64];
+    f64 start[64];
     for (int i = 0; i < 64; i++) start[i] = NAN;
     va_list args;
     va_start(args, status);
     for (const char *name; (name = va_arg(args, const char *)) != NULL;) {
-        const double v = va_arg(args, double);
+        const f64 v = va_arg(args, f64);
         for (int r = 0; r < c->data.nrun; r++) start[case_index(c, name, r)] = v;
     }
     va_end(args);

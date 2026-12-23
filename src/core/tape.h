@@ -1,8 +1,6 @@
-#ifndef PE_TAPE_H
-#define PE_TAPE_H
+#pragma once
 
-#include <stdbool.h>
-#include <stdint.h>
+#include "q_util.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -16,14 +14,14 @@ typedef enum {
 } PeTapeOp;
 
 typedef struct {
-    uint8_t op;
+    u8 op;
     int a, b, c; /* registers; unused operands are 0 */
 } PeIns;
 
 /* Straight-line code. Registers are the inputs, then the constants, then one per instruction. */
 typedef struct {
     int nin, nconst, nins, nout;
-    double *consts;
+    f64 *consts;
     PeIns *ins;
     int *out;
 } PeTape;
@@ -34,10 +32,9 @@ bool pe_tape_validate(const PeTape *t);
 int pe_tape_nreg(const PeTape *t);
 
 /* reg needs pe_tape_nreg doubles. Always fills out; returns false if any output is not finite. */
-bool pe_tape_eval(const PeTape *t, const double *in, double *out, double *reg);
+bool pe_tape_eval(const PeTape *t, const f64 *in, f64 *out, f64 *reg);
 void pe_tape_free(PeTape *t);
 
 #ifdef __cplusplus
 }
-#endif
 #endif

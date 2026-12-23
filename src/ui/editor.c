@@ -1,5 +1,6 @@
 #include "ui/editor.h"
 #include "core/highlight.h"
+#include "q_util.h"
 #include "ui/theme.h"
 
 #include <SDL3/SDL_timer.h>
@@ -41,29 +42,29 @@ void pe_editor_jump(int line, int col) {
 
 static int on_edit(ImGuiInputTextCallbackData *d) {
     if (jump_to >= 0) {
-        d->CursorPos = d->SelectionStart = d->SelectionEnd = jump_to < d->BufTextLen ? jump_to : d->BufTextLen;
+        d->CursorPos = d->SelectionStart = d->SelectionEnd = MIN(jump_to, d->BufTextLen);
         jump_to = -1;
     }
     return 0;
 }
 
-static float width_of(const char *a, const char *b) { return a == b ? 0 : igCalcTextSize(a, b, false, -1).x; }
+static f32 width_of(const char *a, const char *b) { return a == b ? 0 : igCalcTextSize(a, b, false, -1).x; }
 
 /* Draw the visible lines in colour. ImGui draws the same text invisibly on top, with the caret
  * and selection. */
-static void draw_text(const PeView *v, ImVec2_c origin, ImVec2_c lo, ImVec2_c hi, float gutter) {
+static void draw_text(const PeView *v, ImVec2_c origin, ImVec2_c lo, ImVec2_c hi, f32 gutter) {
     ImDrawList *dl = igGetWindowDrawList();
-    const float h = igGetFontSize();
+    const f32 h = igGetFontSize();
     int first = (int)((lo.y - origin.y) / h);
-    if (first < 0) first = 0;
+    first = MAX(first, 0);
     const char *p = line_start(first + 1);
     const char *from = p;
-    float y = origin.y + (float)first * h;
+    f32 y = origin.y + (f32)first * h;
     int line = first + 1;
     static PeSpan spans[MAX_SPANS];
     ImDrawList_PushClipRect(dl, (ImVec2_c){lo.x - gutter, lo.y}, hi, true);
     const char *end = p;
-    for (float yy = y; yy < hi.y && *end; yy += h) {
+    for (f32 yy = y; yy < hi.y && *end; yy += h) {
         end += strcspn(end, "\n");
         if (*end) end++;
     }
@@ -75,12 +76,12 @@ static void draw_text(const PeView *v, ImVec2_c origin, ImVec2_c lo, ImVec2_c hi
         snprintf(number, sizeof number, "%d", line);
         ImDrawList_AddText_Vec2(dl, (ImVec2_c){lo.x - 8 - width_of(number, number + strlen(number)), y}, ui_color32(UI_DIM), number, NULL);
         ImDrawList_PushClipRect(dl, lo, hi, true);
-        float x = origin.x;
+        f32 x = origin.x;
         for (const char *q = p; q < stop;) {
             while (k < n && from + spans[k].start < q) k++;
             const char *a = k < n ? from + spans[k].start : stop, *b;
             ImU32 color = ui_color32(UI_TEXT);
-            if (a > q) b = a < stop ? a : stop;
+            if (a > q) b = MIN(a, stop);
             else {
                 b = a + spans[k].len;
                 color = ui_color32((UiColor)((int)UI_HL_FIRST + (int)spans[k].style));
@@ -99,7 +100,7 @@ static void draw_text(const PeView *v, ImVec2_c origin, ImVec2_c lo, ImVec2_c hi
 
 static void underline(const PeDiags *d, UiColor c, ImVec2_c origin, ImVec2_c lo, ImVec2_c hi, const char **tip) {
     ImDrawList *dl = igGetWindowDrawList();
-    const float h = igGetFontSize();
+    const f32 h = igGetFontSize();
     ImDrawList_PushClipRect(dl, lo, hi, true);
     for (int i = 0; i < d->n; i++) {
         const PeDiag *m = &d->items[i];
@@ -107,12 +108,12 @@ static void underline(const PeDiags *d, UiColor c, ImVec2_c origin, ImVec2_c lo,
         const char *p = line_start(m->line);
         const int len = (int)strcspn(p, "\n");
         int a = m->col > 0 ? m->col - 1 : 0, b = a + (m->len > 0 ? m->len : 1);
-        if (a > len) a = len;
-        if (b > len) b = len;
-        const float x0 = origin.x + width_of(p, p + a);
-        float x1 = origin.x + width_of(p, p + b);
+        a = MIN(a, len);
+        b = MIN(b, len);
+        const f32 x0 = origin.x + width_of(p, p + a);
+        f32 x1 = origin.x + width_of(p, p + b);
         if (x1 < x0 + 6) x1 = x0 + 6; /* a missing piece still needs a mark */
-        const float y = origin.y + (float)m->line * h;
+        const f32 y = origin.y + (f32)m->line * h;
         ImDrawList_AddLine(dl, (ImVec2_c){x0, y}, (ImVec2_c){x1, y}, ui_color32(c), 2, 0);
         if (igIsMouseHoveringRect((ImVec2_c){x0, y - h}, (ImVec2_c){x1, y + 2}, false)) *tip = m->msg;
     }
@@ -122,9 +123,9 @@ static void underline(const PeDiags *d, UiColor c, ImVec2_c origin, ImVec2_c lo,
 bool pe_editor_draw(PeSession *s) {
     const ImGuiStyle *style = igGetStyle();
     igPushFont(ui_font_mono, 0);
-    const float gutter = width_of("0000", (const char *)NULL) + 14;
+    const f32 gutter = width_of("0000", (const char *)NULL) + 14;
     const ImVec2_c at = igGetCursorScreenPos(), room = igGetContentRegionAvail();
-    const ImVec2_c size = {room.x - gutter, room.y > 60 ? room.y : 60};
+    const ImVec2_c size = {room.x - gutter, MAX(room.y, 60)};
     const ImVec2_c a = {at.x + gutter, at.y}, b = {a.x + size.x, a.y + size.y};
     ImDrawList_AddRectFilled(igGetWindowDrawList(), at, b, ui_color32(UI_FIELD), style->FrameRounding, 0);
 

@@ -1,4 +1,5 @@
 #include "core/lang.h"
+#include "q_util.h"
 #include "suites.h"
 #include "sym/sym.h"
 #include "unity.h"
@@ -37,10 +38,10 @@ static int slot(const Sym *s, const char *name) {
     return y->role == PE_INPUT ? y->slot : s->m.ninput + y->slot;
 }
 /* Value, or derivative by name, of the last equation (the one others feed into). */
-static double at(const Sym *s, const double *in, const char *by) {
-    double *out = malloc((size_t)s->t.nout * sizeof *out), *reg = malloc((size_t)pe_tape_nreg(&s->t) * sizeof *reg);
+static f64 at(const Sym *s, const f64 *in, const char *by) {
+    f64 *out = malloc((size_t)s->t.nout * sizeof *out), *reg = malloc((size_t)pe_tape_nreg(&s->t) * sizeof *reg);
     pe_tape_eval(&s->t, in, out, reg);
-    double v = out[pe_model_find(&s->m, "y")->slot * (1 + s->m.nparam) + (by ? 1 + pe_model_find(&s->m, by)->slot : 0)];
+    f64 v = out[pe_model_find(&s->m, "y")->slot * (1 + s->m.nparam) + (by ? 1 + pe_model_find(&s->m, by)->slot : 0)];
     free(out);
     free(reg);
     return v;
@@ -50,11 +51,11 @@ static void test_sym_known_derivatives(void) {
     Sym s;
     compile(&s, "y = a*exp(-b*x)");
     TEST_ASSERT_TRUE(s.ok);
-    double in[3];
+    f64 in[3];
     in[slot(&s, "x")] = 2;
     in[slot(&s, "a")] = 3;
     in[slot(&s, "b")] = 0.5;
-    const double e = exp(-1);
+    const f64 e = exp(-1);
     TEST_ASSERT_DOUBLE_WITHIN(1e-14, 3 * e, at(&s, in, NULL));
     TEST_ASSERT_DOUBLE_WITHIN(1e-14, e, at(&s, in, "a"));
     TEST_ASSERT_DOUBLE_WITHIN(1e-14, -6 * e, at(&s, in, "b"));
@@ -65,7 +66,7 @@ static void test_sym_chain_through_subequations(void) {
     Sym s;
     compile(&s, "y = k*x\nk = c^2 + q\nq = 3*c\nfixed z = 4");
     TEST_ASSERT_TRUE(s.ok);
-    double in[2];
+    f64 in[2];
     in[slot(&s, "x")] = 2;
     in[slot(&s, "c")] = 5;
     TEST_ASSERT_DOUBLE_WITHIN(1e-13, 80, at(&s, in, NULL));
@@ -79,7 +80,7 @@ static void test_sym_zero_base_power(void) {
         Sym s;
         compile(&s, models[k]);
         TEST_ASSERT_TRUE(s.ok);
-        double in[4] = {0};
+        f64 in[4] = {0};
         in[slot(&s, "x")] = 0;
         in[slot(&s, "a")] = 2;
         in[slot(&s, "n")] = 1.5;
@@ -92,18 +93,18 @@ static void test_sym_zero_base_power(void) {
     /* The user's own x*log(x) stays undefined at 0. */
     Sym s;
     compile(&s, "y = a*x*log(x)");
-    double in[2];
+    f64 in[2];
     in[slot(&s, "x")] = 0;
     in[slot(&s, "a")] = 2;
     TEST_ASSERT_FALSE(isfinite(at(&s, in, NULL)));
     drop(&s);
 }
 
-static void branch(const char *src, double x, double a, double value, double slope) {
+static void branch(const char *src, f64 x, f64 a, f64 value, f64 slope) {
     Sym s;
     compile(&s, src);
     TEST_ASSERT_TRUE_MESSAGE(s.ok, src);
-    double in[2];
+    f64 in[2];
     in[slot(&s, "x")] = x;
     in[slot(&s, "a")] = a;
     TEST_ASSERT_DOUBLE_WITHIN_MESSAGE(1e-14, value, at(&s, in, NULL), src);
@@ -146,12 +147,12 @@ static void test_sym_refuses_explosive_models(void) {
 }
 
 /* ---- random models ------------------------------------------------------- */
-static unsigned long long seed;
-static double rnd(void) {
+static u64 seed;
+static f64 rnd(void) {
     seed ^= seed << 13;
     seed ^= seed >> 7;
     seed ^= seed << 17;
-    return (double)(seed >> 11) / 9007199254740992.0;
+    return (f64)(seed >> 11) / 9007199254740992.0;
 }
 static void grow(char *s, int depth) {
     static const char *names[] = {"x", "u", "v", "a", "b", "c", "k"};
@@ -161,7 +162,7 @@ static void grow(char *s, int depth) {
         else strcat(s, names[(int)(rnd() * 7)]);
         return;
     }
-    double r = rnd();
+    f64 r = rnd();
     if (r < 0.55) {
         strcat(s, "(");
         grow(s, depth - 1);
@@ -194,7 +195,7 @@ static void grow(char *s, int depth) {
 static void test_sym_random_models(void) {
     int compared = 0, printed = 0;
     for (int i = 1; i <= 500; i++) {
-        seed = 0x9E3779B97F4A7C15ull * (unsigned long long)i;
+        seed = UINT64_C(0x9E3779B97F4A7C15) * (u64)i;
         char src[8192] = "y = (a+b+c+k)*0 + "; /* every parameter always exists */
         grow(src, 1 + (int)(rnd() * 5.99));
         Sym s;
@@ -203,14 +204,14 @@ static void test_sym_random_models(void) {
             drop(&s);
             continue;
         }
-        double in[7];
+        f64 in[7];
         for (int k = 0; k < 7; k++) in[k] = 0.2 + 1.5 * rnd();
-        const double f = at(&s, in, NULL);
+        const f64 f = at(&s, in, NULL);
         int bad;
-        double own[8], direct;
+        f64 own[8], direct;
         for (int n = 0; n < s.p.nname; n++) own[n] = pe_model_find(&s.m, s.p.names[n])->role == PE_EQUATION ? 0 : in[slot(&s, s.p.names[n])];
         const bool defined = pe_direct_eval(&s.p, s.p.st[0].node, own, &direct, &bad);
-        double largest;
+        f64 largest;
         const bool usable = pe_direct_eval_scaled(&s.p, s.p.st[0].node, own, &direct, &bad, &largest);
         TEST_ASSERT_EQUAL_INT_MESSAGE(usable || !isfinite(f), pe_sym_crosscheck(&s.m, &s.t, in, &bad, &bad), src);
         if (!defined) {
@@ -220,17 +221,17 @@ static void test_sym_random_models(void) {
         for (int k = 0; k < s.m.nparam && isfinite(f) && fabs(f) < 1e6; k++) {
             const char *name = s.m.sym[s.m.param_sym[k]].name;
             const int j = s.m.ninput + k;
-            const double exact = at(&s, in, name), x0 = in[j];
-            double est[3];
+            const f64 exact = at(&s, in, name), x0 = in[j];
+            f64 est[3];
             for (int h = 0; h < 3; h++) {
-                const double step = 1e-4 / (1 << h);
+                const f64 step = 1e-4 / (1 << h);
                 in[j] = x0 + step;
-                const double up = at(&s, in, NULL);
+                const f64 up = at(&s, in, NULL);
                 in[j] = x0 - step;
                 est[h] = (up - at(&s, in, NULL)) / (2 * step);
             }
             in[j] = x0;
-            const double scale = 1 + fabs(est[2]) + fabs(f);
+            const f64 scale = 1 + fabs(est[2]) + fabs(f);
             if (!isfinite(est[0] + est[1] + est[2]) || fabs(est[0] - est[2]) > 1e-6 * scale) continue;
             char msg[8400];
             snprintf(msg, sizeof msg, "model %d by %s: %s", i, name, src);
@@ -246,7 +247,7 @@ static void test_sym_random_models(void) {
             PeDiags d;
             pe_diag_clear(&d);
             TEST_ASSERT_TRUE_MESSAGE(pe_parse(again, strlen(again), &q, &d), again);
-            double *values = calloc((size_t)q.nname + 1, sizeof *values), v;
+            f64 *values = calloc((size_t)q.nname + 1, sizeof *values), v;
             for (int n = 0; n < q.nname; n++)
                 if (pe_model_find(&s.m, q.names[n])) values[n] = in[slot(&s, q.names[n])];
             int node;
@@ -267,7 +268,7 @@ static void test_sym_crosscheck_finds_a_wrong_tape(void) {
     int node;
     Sym s;
     compile(&s, "y = a*x + 3");
-    double in[2] = {2, 5};
+    f64 in[2] = {2, 5};
     int bad = -1;
     TEST_ASSERT_TRUE(pe_sym_crosscheck(&s.m, &s.t, in, &bad, &node));
     for (int i = 0; i < s.t.nconst; i++)
@@ -282,7 +283,7 @@ static void test_sym_crosscheck_finds_a_changed_domain(void) {
     /* Simplifies to a*x, but the user's sqrt is undefined for negative x. */
     Sym s;
     compile(&s, "y = a*sqrt(x)^2");
-    double in[2] = {4, 5};
+    f64 in[2] = {4, 5};
     int bad = -1;
     TEST_ASSERT_TRUE(pe_sym_crosscheck(&s.m, &s.t, in, &bad, &node));
     in[slot(&s, "x")] = -4;

@@ -1,4 +1,5 @@
 #include "core/linalg.h"
+#include "q_util.h"
 
 #include <float.h>
 #include <math.h>
@@ -6,8 +7,8 @@
 
 enum { MAX_N = 64 };
 
-void pe_qr(double *A, int m, int n, double *b, int *perm) {
-    double left[MAX_N] = {0}; /* squared length of each column from row k down */
+void pe_qr(f64 *A, int m, int n, f64 *b, int *perm) {
+    f64 left[MAX_N] = {0}; /* squared length of each column from row k down */
     for (int j = 0; j < n; j++) perm[j] = j;
     for (int i = 0; i < m; i++)
         for (int j = 0; j < n; j++) left[j] += A[i * n + j] * A[i * n + j];
@@ -17,7 +18,7 @@ void pe_qr(double *A, int m, int n, double *b, int *perm) {
             if (left[j] > left[p]) p = j;
         if (p != k) {
             for (int i = 0; i < m; i++) {
-                const double t = A[i * n + k];
+                const f64 t = A[i * n + k];
                 A[i * n + k] = A[i * n + p];
                 A[i * n + p] = t;
             }
@@ -26,24 +27,24 @@ void pe_qr(double *A, int m, int n, double *b, int *perm) {
             perm[p] = t;
             left[p] = left[k];
         }
-        double len = 0;
+        f64 len = 0;
         for (int i = k; i < m; i++) len += A[i * n + k] * A[i * n + k];
         len = sqrt(len);
         if (len == 0) return; /* the rest is zero */
 
         /* Reflect column k onto the diagonal. The reflector v overwrites the column for now. */
-        const double head = A[k * n + k], diag = head > 0 ? -len : len;
-        const double tau = 1 / (len * (len + fabs(head)));
+        const f64 head = A[k * n + k], diag = head > 0 ? -len : len;
+        const f64 tau = 1 / (len * (len + fabs(head)));
         A[k * n + k] = head - diag;
-        double dot[MAX_N] = {0}, dot_b = 0;
+        f64 dot[MAX_N] = {0}, dot_b = 0;
         for (int i = k; i < m; i++) {
-            const double v = A[i * n + k];
+            const f64 v = A[i * n + k];
             for (int j = k + 1; j < n; j++) dot[j] += v * A[i * n + j];
             if (b) dot_b += v * b[i];
         }
         for (int j = k + 1; j < n; j++) left[j] = 0;
         for (int i = k; i < m; i++) {
-            const double v = A[i * n + k] * tau;
+            const f64 v = A[i * n + k] * tau;
             for (int j = k + 1; j < n; j++) {
                 A[i * n + j] -= v * dot[j];
                 if (i > k) left[j] += A[i * n + j] * A[i * n + j];
@@ -55,15 +56,15 @@ void pe_qr(double *A, int m, int n, double *b, int *perm) {
     }
 }
 
-bool pe_qr_solve(double *A, int m, int n, double *b, double *x) {
+bool pe_qr_solve(f64 *A, int m, int n, f64 *b, f64 *x) {
     int perm[MAX_N];
-    double y[MAX_N];
+    f64 y[MAX_N];
     pe_qr(A, m, n, b, perm);
-    const double tiny = 4 * m * DBL_EPSILON * fabs(A[0]);
+    const f64 tiny = 4 * m * DBL_EPSILON * fabs(A[0]);
     for (int i = n - 1; i >= 0; i--) {
-        const double r = A[i * n + i];
+        const f64 r = A[i * n + i];
         if (!(fabs(r) > tiny)) return false;
-        double t = b[i];
+        f64 t = b[i];
         for (int j = i + 1; j < n; j++) t -= A[i * n + j] * y[j];
         y[i] = t / r;
     }
@@ -71,7 +72,7 @@ bool pe_qr_solve(double *A, int m, int n, double *b, double *x) {
     return true;
 }
 
-void pe_svd(double *A, int m, int n, double *s, double *V) {
+void pe_svd(f64 *A, int m, int n, f64 *s, f64 *V) {
     /* A tall matrix has the same singular values and right vectors as its R factor. */
     int perm[MAX_N];
     if (m > n) {
@@ -80,7 +81,7 @@ void pe_svd(double *A, int m, int n, double *s, double *V) {
     } else {
         for (int j = 0; j < n; j++) perm[j] = j;
     }
-    double W[MAX_N * MAX_N];
+    f64 W[MAX_N * MAX_N];
     memset(W, 0, sizeof W);
     for (int i = 0; i < n; i++) W[i * n + i] = 1;
 
@@ -90,34 +91,34 @@ void pe_svd(double *A, int m, int n, double *s, double *V) {
         turned = false;
         for (int p = 0; p < n - 1; p++)
             for (int q = p + 1; q < n; q++) {
-                double a = 0, b = 0, c = 0;
+                f64 a = 0, b = 0, c = 0;
                 for (int i = 0; i < m; i++) {
-                    const double x = A[i * n + p], y = A[i * n + q];
+                    const f64 x = A[i * n + p], y = A[i * n + q];
                     a += x * x;
                     b += y * y;
                     c += x * y;
                 }
                 if (fabs(c) <= DBL_EPSILON * sqrt(a) * sqrt(b)) continue;
                 turned = true;
-                const double z = (b - a) / (2 * c);
-                const double t = (z >= 0 ? 1 : -1) / (fabs(z) + hypot(1, z));
-                const double cs = 1 / hypot(1, t), sn = cs * t;
+                const f64 z = (b - a) / (2 * c);
+                const f64 t = (z >= 0 ? 1 : -1) / (fabs(z) + hypot(1, z));
+                const f64 cs = 1 / hypot(1, t), sn = cs * t;
                 for (int i = 0; i < m; i++) {
-                    const double x = A[i * n + p], y = A[i * n + q];
+                    const f64 x = A[i * n + p], y = A[i * n + q];
                     A[i * n + p] = cs * x - sn * y;
                     A[i * n + q] = sn * x + cs * y;
                 }
                 for (int i = 0; i < n; i++) {
-                    const double x = W[i * n + p], y = W[i * n + q];
+                    const f64 x = W[i * n + p], y = W[i * n + q];
                     W[i * n + p] = cs * x - sn * y;
                     W[i * n + q] = sn * x + cs * y;
                 }
             }
     }
-    double len[MAX_N];
+    f64 len[MAX_N];
     bool used[MAX_N] = {false};
     for (int j = 0; j < n; j++) {
-        double a = 0;
+        f64 a = 0;
         for (int i = 0; i < m; i++) a += A[i * n + j] * A[i * n + j];
         len[j] = sqrt(a);
     }

@@ -1,6 +1,6 @@
-#ifndef PE_ENGINE_H
-#define PE_ENGINE_H
+#pragma once
 
+#include "q_util.h"
 #include "session.h"
 
 /* The session behind a few plain functions, for programs instead of people. One use: model, files,
@@ -16,16 +16,16 @@ void pe_engine_model(PeEngine *e, const char *text);
 void pe_engine_file(PeEngine *e, const char *name, const void *bytes, size_t len);
 bool pe_engine_load(PeEngine *e, char delim, bool decimal_comma, bool first_row_is_data);
 /* NaN leaves the start unset or a bound absent. False for a name that is not a parameter. */
-bool pe_engine_param(PeEngine *e, const char *name, double start, double lo, double hi);
+bool pe_engine_param(PeEngine *e, const char *name, f64 start, f64 lo, f64 hi);
 
 /* A point to predict at: its run, or NULL when the model does not differ by run, then a value for
  * each input. */
 bool pe_engine_point(PeEngine *e, const char *run);
-bool pe_engine_point_value(PeEngine *e, const char *input, double value);
+bool pe_engine_point_value(PeEngine *e, const char *input, f64 value);
 
 /* Runs to the end. level is such as 0.95, starts 1 to 100, seed a whole number from 0 to 2^53. False
  * when it could not begin or failed; a fit that did not settle is true and says so in the result. */
-bool pe_engine_fit(PeEngine *e, double level, int starts, double seed);
+bool pe_engine_fit(PeEngine *e, f64 level, int starts, f64 seed);
 
 /* A chart of the fit. kind is "fit", "equation", "residuals" or "sensitivity". NULL for equation or
  * x_axis takes the first that suits; residuals also go against "predicted". curve counts from 1 and
@@ -37,7 +37,7 @@ typedef struct {
     int width, height;
 } PeEngineChart;
 /* RGBA pixels, borrowed until the next call; NULL adds an error. Call after pe_engine_fit. */
-const unsigned char *pe_engine_chart(PeEngine *e, const PeEngineChart *c);
+const u8 *pe_engine_chart(PeEngine *e, const PeEngineChart *c);
 
 /* JSON, borrowed until the next call; NULL without memory. See docs/mcp.md for the fields. */
 const char *pe_engine_check_json(PeEngine *e);
@@ -48,5 +48,3 @@ const char *pe_engine_chart_json(PeEngine *e); /* the fit and a description of t
 const PeSession *pe_engine_session(const PeEngine *e);
 const char *pe_engine_help(const char *topic); /* "data-format" or "model-language", else NULL */
 const char *pe_engine_version(void);
-
-#endif

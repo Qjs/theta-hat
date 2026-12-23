@@ -1,5 +1,4 @@
-#ifndef PE_SUITES_H
-#define PE_SUITES_H
+#pragma once
 /* Each test file runs its own tests from one of these. */
 void suite_diag(void);
 void suite_lang(void);
@@ -23,4 +22,3 @@ void suite_json(void);
 void suite_engine(void);
 void suite_raster(void);
 void suite_image(void);
-#endif

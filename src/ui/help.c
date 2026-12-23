@@ -1,14 +1,15 @@
 #include "ui/help.h"
 #include "core/helptext.h"
+#include "q_util.h"
 
 #include <stdio.h>
 #include <string.h>
 
 static const struct {
     const char *title;
-    const unsigned char *text;
+    const u8 *text;
 } PAGES[] = {{"Data format", pe_help_data_format}, {"Model language", pe_help_model_language}};
-enum { NPAGES = sizeof PAGES / sizeof PAGES[0] };
+enum { NPAGES = ARRAY_LEN(PAGES) };
 
 static bool open_now, raise;
 static int select_page = -1;
@@ -47,7 +48,7 @@ static void code(const PeHelpBlock *b, int index) {
     igPushStyleColor_Vec4(ImGuiCol_ChildBg, ui_color(UI_FIELD));
     igPushID_Int(index);
     const ImGuiStyle *st = igGetStyle();
-    const float h = (float)lines * igGetFontSize() + 2 * st->WindowPadding.y;
+    const f32 h = (f32)lines * igGetFontSize() + 2 * st->WindowPadding.y;
     igPushStyleVar_Vec2(ImGuiStyleVar_ItemSpacing, (ImVec2_c){0, 0});
     if (igBeginChild_Str("code", (ImVec2_c){0, h}, ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollWithMouse))
         igTextUnformatted(b->text, b->text + b->len);
@@ -92,7 +93,7 @@ void pe_help_draw(void) {
     if (!open_now || drawn_frame == igGetFrameCount()) return;
     drawn_frame = igGetFrameCount();
     const ImGuiViewport *vp = igGetMainViewport();
-    const float w = vp->WorkSize.x < 700 ? vp->WorkSize.x : 620, h = vp->WorkSize.y * 0.8f;
+    const f32 w = vp->WorkSize.x < 700 ? vp->WorkSize.x : 620, h = vp->WorkSize.y * 0.8f;
     igSetNextWindowPos((ImVec2_c){vp->WorkPos.x + vp->WorkSize.x - w - 24, vp->WorkPos.y + 24}, ImGuiCond_FirstUseEver, (ImVec2_c){0, 0});
     igSetNextWindowSize((ImVec2_c){w, h}, ImGuiCond_FirstUseEver);
     if (raise) igSetNextWindowFocus();
@@ -115,14 +116,14 @@ void pe_help_draw(void) {
 int pe_help_messages(const PeDiags *d, UiColor c, const char *prefix) {
     char line[300];
     int clicked = -1;
-    const float link = igCalcTextSize("Help", NULL, false, -1).x;
+    const f32 link = igCalcTextSize("Help", NULL, false, -1).x;
     for (int i = 0; i < d->n; i++) {
         const PeDiag *m = &d->items[i];
         const bool located = prefix && m->line > 0;
         if (located && prefix[0]) snprintf(line, sizeof line, "%s %d: %s", prefix, m->line, m->msg);
         else snprintf(line, sizeof line, "%s", m->msg);
         igPushID_Int(i);
-        const float right = igGetCursorPosX() + igGetContentRegionAvail().x;
+        const f32 right = igGetCursorPosX() + igGetContentRegionAvail().x;
         igPushTextWrapPos(m->help ? right - link - 16 : 0);
         igPushStyleColor_Vec4(ImGuiCol_Text, ui_color(c));
         igTextUnformatted(line, NULL);

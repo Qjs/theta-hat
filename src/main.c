@@ -1,5 +1,6 @@
 /* Window, OpenGL and frame loop. The interface itself is in src/ui. */
 #include "platform/files.h"
+#include "q_util.h"
 #include "ui/app.h"
 #include "ui/theme.h"
 
@@ -75,8 +76,8 @@ static bool start(void) {
     io->IniFilename = NULL;
     io->ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     /* Framebuffer density is handled by the backend; only the remaining desktop scale is ours. */
-    const float density = SDL_GetWindowPixelDensity(window);
-    float scale = density > 0 ? SDL_GetWindowDisplayScale(window) / density : 1;
+    const f32 density = SDL_GetWindowPixelDensity(window);
+    f32 scale = density > 0 ? SDL_GetWindowDisplayScale(window) / density : 1;
 #ifdef __EMSCRIPTEN__
     scale = 1; /* the page is laid out in CSS pixels */
 #endif

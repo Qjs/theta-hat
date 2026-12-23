@@ -3,6 +3,7 @@
 #include "engine/json.h"
 #include "import.h"
 #include "plot/image.h"
+#include "q_util.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -11,7 +12,7 @@
 
 typedef struct {
     int run; /* index in the data */
-    double x[PE_MAX_INPUTS];
+    f64 x[PE_MAX_INPUTS];
     bool set[PE_MAX_INPUTS];
 } Point;
 
@@ -23,11 +24,11 @@ struct PeEngine {
     PeDiags notes;       /* about the files, harmless */
     bool have_files, bad_point;
     int starts;
-    double seed;
+    f64 seed;
     Point *points;
     int npoint, cap_point;
     PeJson json;
-    unsigned char *pixels; /* of the last chart; NULL when there is none */
+    u8 *pixels; /* of the last chart; NULL when there is none */
     PeChart chart;
     int width, height;
     char description[1400];
@@ -98,7 +99,7 @@ static void list_names(const PeModel *m, const int *sym, int n, char *out, size_
     }
 }
 
-bool pe_engine_param(PeEngine *e, const char *name, double start, double lo, double hi) {
+bool pe_engine_param(PeEngine *e, const char *name, f64 start, f64 lo, f64 hi) {
     const PeView v = view(e);
     if (!v.model) return false; /* the model's own errors say why */
     for (int i = 0; i < pe_session_nparam(e->s); i++) {
@@ -161,7 +162,7 @@ bool pe_engine_point(PeEngine *e, const char *run) {
     return true;
 }
 
-bool pe_engine_point_value(PeEngine *e, const char *input, double value) {
+bool pe_engine_point_value(PeEngine *e, const char *input, f64 value) {
     const PeView v = view(e);
     if (e->bad_point || !v.model || !e->npoint) return false;
     if (!isfinite(value)) {
@@ -183,7 +184,7 @@ bool pe_engine_point_value(PeEngine *e, const char *input, double value) {
 
 /* ---- fitting ------------------------------------------------------------------- */
 
-bool pe_engine_fit(PeEngine *e, double level, int starts, double seed) {
+bool pe_engine_fit(PeEngine *e, f64 level, int starts, f64 seed) {
     if (!(level > 0 && level < 1)) pe_diag_add(&e->errors, 0, 0, 0, "The level must be between 0 and 1, such as 0.95.");
     if (starts < 1 || starts > 100) pe_diag_add(&e->errors, 0, 0, 0, "The number of starts must be from 1 to 100.");
     if (!(seed >= 0 && seed <= 9007199254740992.0 && seed == floor(seed)))
@@ -197,7 +198,7 @@ bool pe_engine_fit(PeEngine *e, double level, int starts, double seed) {
         return false;
     }
     pe_session_set_level(e->s, level);
-    const PeFitOptions o = {.starts = starts, .seed = (uint64_t)seed};
+    const PeFitOptions o = {.starts = starts, .seed = (u64)seed};
     if (pe_session_fit(e->s, &o))
         while (view(e).fit_status == PE_FIT_RUNNING) pe_session_tick(e->s, 1000);
     if (view(e).params) return true;
@@ -246,14 +247,14 @@ static const char *reason(const PeView *v) {
 
 static void numbers_of(PeJson *j, const PeTable *t, int col) {
     int n = 0, blank = 0;
-    double lo = NAN, hi = NAN;
+    f64 lo = NAN, hi = NAN;
     for (int r = 0; r < t->nrow; r++) {
         const PeCell *c = pe_table_cell(t, r, col);
         blank += c->kind == PE_CELL_BLANK;
         if (c->kind != PE_CELL_NUM) continue;
         if (!n++) lo = hi = c->num;
-        if (c->num < lo) lo = c->num;
-        if (c->num > hi) hi = c->num;
+        lo = MIN(lo, c->num);
+        hi = MAX(hi, c->num);
     }
     pe_json_int(j, "numbers", n);
     pe_json_int(j, "blanks", blank);
@@ -524,7 +525,7 @@ static bool caption(const PeEngine *e, const PeView *v, const PeChart *c, const 
     return warn;
 }
 
-const unsigned char *pe_engine_chart(PeEngine *e, const PeEngineChart *want) {
+const u8 *pe_engine_chart(PeEngine *e, const PeEngineChart *want) {
     free(e->pixels);
     e->pixels = NULL;
     const PeView v = view(e);
@@ -586,7 +587,7 @@ const char *pe_engine_chart_json(PeEngine *e) {
     return finish(j);
 }
 
-static void limits(PeJson *j, const char *lower, const char *upper, double value, double half) {
+static void limits(PeJson *j, const char *lower, const char *upper, f64 value, f64 half) {
     if (!isfinite(half)) return;
     pe_json_num(j, lower, value - half);
     pe_json_num(j, upper, value + half);
@@ -605,7 +606,7 @@ const char *pe_engine_predict_json(PeEngine *e) {
     const char *status = status_name(e, &v);
     const bool good = strcmp(status, "failed") != 0;
     const size_t neq = m ? (size_t)m->neq : 0, cells = good ? (size_t)e->npoint * neq : 0;
-    double *y = malloc((3 * cells + 1) * sizeof *y), *ci = y + cells, *pi = ci + cells;
+    f64 *y = malloc((3 * cells + 1) * sizeof *y), *ci = y + cells, *pi = ci + cells;
     if (!y) return NULL;
     bool computed = good;
     const PeProblem p = {m, v.tape, v.data};

@@ -1,8 +1,8 @@
-#ifndef PE_TEST_HELPERS_H
-#define PE_TEST_HELPERS_H
+#pragma once
 
 #include "core/fit.h"
 #include "core/table.h"
+#include "q_util.h"
 
 /* Import CSV texts as files; fails the test when the text itself cannot be read. */
 bool import_csv(PeTable *t, bool append, PeDiags *d, int n, const char *const *names, const char *const *texts);
@@ -27,10 +27,9 @@ PeFit *case_fit(Case *c, PeFitStatus *status, ...);
 /* A NIST problem read from its original file. */
 typedef struct {
     int n, np;
-    double start[2][9], value[9], sd[9], sse;
+    f64 start[2][9], value[9], sd[9], sse;
     char csv[40000];
 } Nist;
 extern const struct NistModel { const char *name, *model; int start; } NIST[10];
 void nist_read(const char *name, Nist *out);
 PeFit *nist_fit(Case *c, const Nist *n, int start, PeFitStatus *status);
-#endif

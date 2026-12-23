@@ -1,5 +1,6 @@
 #include "ui/params_pane.h"
 #include "platform/files.h"
+#include "q_util.h"
 #include "ui/theme.h"
 
 #include <math.h>
@@ -12,9 +13,9 @@ static char refused[200]; /* why the last typed value was not taken */
 typedef enum { FIELD_START, FIELD_LOWER, FIELD_UPPER } Field;
 
 /* An editable number that may be blank. True when it changed. */
-static bool number_field(const char *param, Field f, double *v, bool needed) {
+static bool number_field(const char *param, Field f, f64 *v, bool needed) {
     static const char *const names[] = {"start value", "lower bound", "upper bound"};
-    const double blank = f == FIELD_START ? NAN : f == FIELD_LOWER ? -INFINITY : INFINITY;
+    const f64 blank = f == FIELD_START ? NAN : f == FIELD_LOWER ? -INFINITY : INFINITY;
     char text[64] = "";
     if (isfinite(*v)) snprintf(text, sizeof text, "%.10g", *v);
     igPushID_Int((int)f);
@@ -27,7 +28,7 @@ static bool number_field(const char *param, Field f, double *v, bool needed) {
     }
     igPopID();
     if (!done) return false;
-    double value = blank;
+    f64 value = blank;
     const PeCellKind kind = pe_cell_parse(text, false, &value);
     if (kind == PE_CELL_BLANK) value = blank;
     else if (kind != PE_CELL_NUM) {
@@ -40,7 +41,7 @@ static bool number_field(const char *param, Field f, double *v, bool needed) {
     return true;
 }
 
-static void cell_number(int column, double v, const char *format) {
+static void cell_number(int column, f64 v, const char *format) {
     char text[40];
     if (!igTableSetColumnIndex(column)) return;
     if (isfinite(v)) snprintf(text, sizeof text, format, v);
@@ -62,7 +63,7 @@ static void use_estimates(PeSession *s, const PeView *v) {
     for (int k = 0; k < pe_session_nparam(s); k++) {
         PeParamRow *row = pe_session_param(s, k);
         const PeSymbol *y = pe_model_find(v->model, row->name);
-        double sum = 0;
+        f64 sum = 0;
         const int copies = row->per_run ? v->data->nrun : 1; /* runs share one start: their mean */
         for (int r = 0; r < copies; r++) sum += v->params[pe_problem_free_index(&p, y->slot, r)];
         row->start = sum / copies;
@@ -99,14 +100,14 @@ bool pe_params_pane_draw(PeSession *s) {
         snprintf(why, sizeof why, "No intervals: %s", v.stats && v.stats->why_not[0] ? v.stats->why_not : "the fit did not finish.");
         ui_text(UI_WARN, why);
     }
-    const float room = igGetContentRegionAvail().y, em = igGetFontSize();
+    const f32 room = igGetContentRegionAvail().y, em = igGetFontSize();
     if (!igBeginTable("parameters", 7, ImGuiTableFlags_Borders | ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable,
-                      (ImVec2_c){0, room > 80 ? room : 80}, 0))
+                      (ImVec2_c){0, MAX(room, 80)}, 0))
         return changed;
     char interval[40];
     snprintf(interval, sizeof interval, "%g%% interval", v.level * 100);
     const char *const titles[] = {"Name", "Start", "Lower", "Upper", "Estimate", "Std. error", interval};
-    static const float widths[] = {5.5f, 5, 4.5f, 4.5f, 5.5f, 4.5f, 10.5f};
+    static const f32 widths[] = {5.5f, 5, 4.5f, 4.5f, 5.5f, 4.5f, 10.5f};
     for (int c = 0; c < 7; c++) igTableSetupColumn(titles[c], ImGuiTableColumnFlags_WidthFixed, widths[c] * em, 0);
     igTableSetupScrollFreeze(1, 1);
     igTableNextRow(ImGuiTableRowFlags_Headers, 0);

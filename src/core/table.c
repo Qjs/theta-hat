@@ -1,4 +1,5 @@
 #include "core/table.h"
+#include "q_util.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -30,7 +31,7 @@ static int intern(PeTable *t, const char *s) {
     const size_t n = strlen(s) + 1;
     if ((size_t)(t->cap_pool - t->npool) < n) {
         const size_t cap = ((size_t)t->cap_pool + n) * 2;
-        if (cap > 1u << 30) return -1;
+        if (cap > BIT(30)) return -1;
         char *pool = realloc(t->pool, cap);
         if (!pool) return -1;
         t->pool = pool;
@@ -44,7 +45,7 @@ static int intern(PeTable *t, const char *s) {
 static bool reserve_rows(PeTable *t, int rows) {
     if (rows <= t->cap_row) return true;
     int cap = t->cap_row ? t->cap_row * 2 : 64;
-    if (cap < rows) cap = rows;
+    cap = MAX(cap, rows);
     const size_t width = t->ncol ? (size_t)t->ncol : 1;
     PeCell *cells = realloc(t->cells, (size_t)cap * width * sizeof *cells);
     if (!cells) return false;
@@ -174,7 +175,7 @@ static void run_label(const char *file, char out[PE_NAME_CAP]) {
     size_t n = dot && dot != s ? (size_t)(dot - s) : strlen(s);
     if (n > PE_NAME_CAP - 8) {
         n = PE_NAME_CAP - 8;
-        while (n && ((unsigned char)s[n] & 0xC0) == 0x80) n--;
+        while (n && ((u8)s[n] & 0xC0) == 0x80) n--;
     }
     memcpy(out, s, n);
     out[n] = 0;

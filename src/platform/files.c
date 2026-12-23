@@ -1,5 +1,6 @@
 #include "platform/files.h"
 #include "core/csv.h"
+#include "q_util.h"
 #include "ui/theme.h"
 
 #include <stdio.h>
@@ -19,7 +20,6 @@ static const char *for_field(char *text) {
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
-#include <stdint.h>
 
 /* web/shell.html holds the page's side of these. Text is passed by address, never as script. */
 static void call_page(const char *function, const char *a, const char *b) {

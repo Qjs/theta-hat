@@ -1,8 +1,6 @@
-#ifndef PE_HELPTEXT_H
-#define PE_HELPTEXT_H
+#pragma once
 
-#include <stdbool.h>
-#include <stddef.h>
+#include "q_util.h"
 
 /* The help pages use a small part of Markdown: headings, paragraphs, bullets and fenced blocks,
  * one line per paragraph or bullet. Pages are embedded from help/. */
@@ -23,6 +21,4 @@ bool pe_help_next(const char **cursor, PeHelpBlock *b);
 /* "Header row" becomes "header-row". */
 void pe_help_anchor(const char *heading, int len, char *out, size_t cap);
 
-extern const unsigned char pe_help_data_format[], pe_help_model_language[];
-
-#endif
+extern const u8 pe_help_data_format[], pe_help_model_language[];

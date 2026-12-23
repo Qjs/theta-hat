@@ -1,5 +1,4 @@
-#ifndef PE_TABLE_H
-#define PE_TABLE_H
+#pragma once
 
 #include "core/csv.h"
 
@@ -42,5 +41,4 @@ static inline const char *pe_table_text(const PeTable *t, int row, int col) { re
 
 #ifdef __cplusplus
 }
-#endif
 #endif

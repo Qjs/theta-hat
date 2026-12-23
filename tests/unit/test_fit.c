@@ -1,11 +1,12 @@
 #include "helpers.h"
+#include "q_util.h"
 #include "suites.h"
 #include "unity.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
 
-static double got(const Case *c, const PeFit *f, const char *name, int run) { return pe_fit_params(f)[case_index(c, name, run)]; }
+static f64 got(const Case *c, const PeFit *f, const char *name, int run) { return pe_fit_params(f)[case_index(c, name, run)]; }
 
 static void test_fit_line(void) {
     Case c;
@@ -35,7 +36,7 @@ static void test_fit_decay(void) {
 
 static void test_fit_per_run_parameters(void) {
     char csv[2000] = "run,x,y\n";
-    const double A[3] = {2, 5, 9};
+    const f64 A[3] = {2, 5, 9};
     for (int i = 0; i < 18; i++) /* runs interleaved */
         sprintf(csv + strlen(csv), "r%d,%d,%.17g\n", i % 3, i / 3, A[i % 3] * exp(-0.4 * (i / 3)));
     Case c;
@@ -50,7 +51,7 @@ static void test_fit_per_run_parameters(void) {
     pe_problem_free_name(&c.p, case_index(&c, "A", 1), name, sizeof name);
     TEST_ASSERT_EQUAL_STRING("A [r1]", name);
 
-    double yhat[18], jac[18 * 4], work[200];
+    f64 yhat[18], jac[18 * 4], work[200];
     int bad;
     TEST_ASSERT_LESS_OR_EQUAL_size_t(200, pe_predict_work(&c.p));
     TEST_ASSERT_TRUE(pe_predict(&c.p, pe_fit_params(f), yhat, jac, work, &bad));
@@ -80,7 +81,7 @@ static void test_fit_bounds(void) {
     Case c;
     case_open(&c, "y = a*x + b", "x,y\n0,1\n1,3\n2,5\n3,7\n");
     const int a = case_index(&c, "a", 0), b = case_index(&c, "b", 0);
-    double start[2], lo[2], hi[2];
+    f64 start[2], lo[2], hi[2];
     start[a] = 1, start[b] = 0, lo[a] = 0, hi[a] = 1.5, lo[b] = -INFINITY, hi[b] = INFINITY;
     PeDiags d;
     pe_diag_clear(&d);
@@ -142,7 +143,7 @@ static void test_fit_domain_failure(void) {
     case_close(&c);
 }
 
-static void deficient(const char *model, const char *csv, double s1, double s2, double s3) {
+static void deficient(const char *model, const char *csv, f64 s1, f64 s2, f64 s3) {
     Case c;
     PeFitStatus st;
     case_open(&c, model, csv);
@@ -163,7 +164,7 @@ static void test_fit_steps_do_not_change_the_result(void) {
     nist_read("Misra1a", &n);
     Case c;
     case_open(&c, "y = b1*(1-exp(-b2*x))", n.csv);
-    double start[2];
+    f64 start[2];
     start[case_index(&c, "b1", 0)] = 500;
     start[case_index(&c, "b2", 0)] = 0.0001;
     PeDiags d;
@@ -192,14 +193,14 @@ static void test_fit_multi_start(void) {
     Case c;
     case_open(&c, "y = a*sin(w*x)", csv);
     const int a = case_index(&c, "a", 0), w = case_index(&c, "w", 0);
-    double start[2], lo[2], hi[2];
+    f64 start[2], lo[2], hi[2];
     start[a] = 1, start[w] = 15, lo[a] = 0, hi[a] = 10, lo[w] = 0.1, hi[w] = 20;
     PeDiags d;
     pe_diag_clear(&d);
     const PeFitOptions many = {0, 20, 7};
     TEST_ASSERT_NULL(pe_fit_begin(&c.p, start, NULL, NULL, &many, &d));
     TEST_ASSERT_NOT_NULL_MESSAGE(strstr(d.items[0].msg, "bounds"), d.items[0].msg);
-    double first[2];
+    f64 first[2];
     for (int k = 0; k < 2; k++) {
         PeFit *f = pe_fit_begin(&c.p, start, lo, hi, &many, &d);
         TEST_ASSERT_EQUAL_INT(PE_FIT_CONVERGED, pe_fit_step(f, 1000000));
@@ -216,7 +217,7 @@ static void test_fit_limits_free_parameters(void) {
     for (int i = 0; i < 65; i++) sprintf(csv + strlen(csv), "%d,1,1\n%d,2,2\n", i, i);
     Case c;
     case_open(&c, "y = A*x\nper_run A", csv);
-    double start[65];
+    f64 start[65];
     for (int i = 0; i < 65; i++) start[i] = 1;
     PeDiags d;
     pe_diag_clear(&d);
@@ -226,32 +227,32 @@ static void test_fit_limits_free_parameters(void) {
 }
 
 /* Largest cosine between the residuals and a column of the Jacobian, worked out apart from the fit. */
-static double steepness(const Case *c, const double *x) {
+static f64 steepness(const Case *c, const f64 *x) {
     const int n = pe_problem_nfree(&c->p), m = c->data.nobs;
-    double yhat[200], jac[200 * 6], work[400], rr = 0, most = 0;
+    f64 yhat[200], jac[200 * 6], work[400], rr = 0, most = 0;
     int bad;
     TEST_ASSERT_TRUE(m <= 200 && n <= 6 && pe_predict_work(&c->p) <= 400);
     TEST_ASSERT_TRUE(pe_predict(&c->p, x, yhat, jac, work, &bad));
     for (int i = 0; i < m; i++) rr += pow(c->data.obs_y[i] - yhat[i], 2);
     for (int j = 0; j < n; j++) {
-        double jj = 0, jr = 0;
+        f64 jj = 0, jr = 0;
         for (int i = 0; i < m; i++) jj += pow(jac[i * n + j], 2), jr += jac[i * n + j] * (c->data.obs_y[i] - yhat[i]);
         if (jj > 0 && rr > 0) most = fmax(most, fabs(jr) / sqrt(jj * rr));
     }
     return most;
 }
 
-static double noise(int i) { return 0.05 * sin(12.9898 * i + 1); }
+static f64 noise(int i) { return 0.05 * sin(12.9898 * i + 1); }
 
 /* Fit from every combination of starts. "Converged" must mean a flat point. */
-static void sweep(const char *model, const char *csv, const char *const *names, const double starts[][5]) {
+static void sweep(const char *model, const char *csv, const char *const *names, const f64 starts[][5]) {
     Case c;
     case_open(&c, model, csv);
     const int n = pe_problem_nfree(&c.p);
     int total = 1, converged = 0;
     for (int j = 0; j < n; j++) total *= 5;
     for (int k = 0; k < total; k++) {
-        double x[6];
+        f64 x[6];
         char msg[300];
         snprintf(msg, sizeof msg, "%s from", model);
         for (int j = 0, q = k; j < n; j++, q /= 5) {
@@ -275,18 +276,18 @@ static void test_fit_converged_means_flat(void) {
     char csv[8000] = "x,y\n";
     for (int i = 0; i <= 40; i++) sprintf(csv + strlen(csv), "%d,%.17g\n", 50 * i, 8 / (1 + exp(1000 - 50.0 * i)) + noise(i));
     sweep("y = L/(1 + exp((m - x)/s))", csv, (const char *[]){"L", "m", "s"},
-          (const double[][5]){{8, 1, 0, 20, 5}, {990, 1000, 500, 1500, 0}, {50, 5, 1, 200, 500}});
+          (const f64[][5]){{8, 1, 0, 20, 5}, {990, 1000, 500, 1500, 0}, {50, 5, 1, 200, 500}});
     strcpy(csv, "x,y\n");
     for (int i = 0; i <= 40; i++) sprintf(csv + strlen(csv), "%.17g,%.17g\n", 0.3 * i, 3 * exp(-pow((0.3 * i - 6) / 1.5, 2)) + noise(i));
     sweep("y = a*exp(-((x - m)/s)^2)", csv, (const char *[]){"a", "m", "s"},
-          (const double[][5]){{1, 3, 0, -2, 10}, {5, 6, 0, 12, 3}, {0.1, 1, 5, 20, 0.5}});
+          (const f64[][5]){{1, 3, 0, -2, 10}, {5, 6, 0, 12, 3}, {0.1, 1, 5, 20, 0.5}});
     strcpy(csv, "x,y\n");
     for (int i = 0; i <= 20; i++) sprintf(csv + strlen(csv), "%d,%.17g\n", i, 2.0 * i + noise(i));
-    sweep("y = b + a^2*x", csv, (const char *[]){"a", "b"}, (const double[][5]){{0, 1, 1e-3, -5, 100}, {1, 0, -10, 50, 1e4}});
+    sweep("y = b + a^2*x", csv, (const char *[]){"a", "b"}, (const f64[][5]){{0, 1, 1e-3, -5, 100}, {1, 0, -10, 50, 1e4}});
     strcpy(csv, "x,y\n");
     for (int i = 0; i <= 40; i++) sprintf(csv + strlen(csv), "%.17g,%.17g\n", 0.25 * i, 1 + 2 * cos(1.3 * 0.25 * i) + noise(i));
     sweep("y = c + a*cos(w*x)", csv, (const char *[]){"c", "a", "w"},
-          (const double[][5]){{0, 1, -3, 10, 2}, {1, 0, 5, -2, 0.1}, {0, 1, 2, 5, 0.3}});
+          (const f64[][5]){{0, 1, -3, 10, 2}, {1, 0, 5, -2, 0.1}, {0, 1, 2, 5, 0.3}});
 }
 
 static void test_fit_equivalent_forms_agree_or_fail(void) {
@@ -307,8 +308,8 @@ static void test_fit_constant_powers_at_zero(void) {
     for (int k = 0; k < 5; k++) {
         char csv[2000] = "x,y\n";
         for (int i = 0; i < 9; i++) {
-            const double x = i, D = 3;
-            const double y[] = {sqrt(D * x), 2 * sqrt(D * x / 3.14159), sqrt(D * x), pow(x / D, 0.7), exp(-sqrt(D * x))};
+            const f64 x = i, D = 3;
+            const f64 y[] = {sqrt(D * x), 2 * sqrt(D * x / 3.14159), sqrt(D * x), pow(x / D, 0.7), exp(-sqrt(D * x))};
             sprintf(csv + strlen(csv), "%d,%.17g\n", i, y[k]);
         }
         Case c;

@@ -1,4 +1,5 @@
 #include "plot/chart.h"
+#include "q_util.h"
 #include "ui/theme.h"
 
 #include <math.h>
@@ -11,15 +12,15 @@ enum { MAX_SERIES = PE_CHART_SERIES, POINTS = 200 };
 /* The chart on screen, worked out once per change. */
 static struct {
     bool valid;
-    unsigned version;
+    u32 version;
     PeChart chart;
     int picked;
     int n, total;
     PeSeries series[MAX_SERIES];
-    double px[MAX_SERIES][POINTS], py[MAX_SERIES][POINTS], ci[MAX_SERIES][POINTS], pi[MAX_SERIES][POINTS];
-    double *sens;  /* POINTS x nfree */
-    double *yhat;  /* by measurement; NULL when it cannot be computed */
-    double *obs_x, *obs_y;
+    f64 px[MAX_SERIES][POINTS], py[MAX_SERIES][POINTS], ci[MAX_SERIES][POINTS], pi[MAX_SERIES][POINTS];
+    f64 *sens; /* POINTS x nfree */
+    f64 *yhat; /* by measurement; NULL when it cannot be computed */
+    f64 *obs_x, *obs_y;
     int *obs;      /* measurement index of each point */
     bool curves;
     bool fresh;    /* just worked out: fit the axes */
@@ -48,12 +49,12 @@ static void work_out(const PeView *v, const PeChart *c) {
     const PeDataset *d = v->data;
     const PeProblem p = {v->model, v->tape, d};
     const size_t nobs = (size_t)d->nobs;
-    plot.obs_x = malloc(nobs * sizeof(double));
-    plot.obs_y = malloc(nobs * sizeof(double));
+    plot.obs_x = malloc(nobs * sizeof(f64));
+    plot.obs_y = malloc(nobs * sizeof(f64));
     plot.obs = malloc(nobs * sizeof(int));
     if (v->params) {
-        double *work = malloc(pe_predict_work(&p) * sizeof *work);
-        plot.yhat = malloc(nobs * sizeof(double));
+        f64 *work = malloc(pe_predict_work(&p) * sizeof *work);
+        plot.yhat = malloc(nobs * sizeof(f64));
         int bad;
         if (!work || !plot.yhat || !pe_predict(&p, v->params, plot.yhat, NULL, work, &bad)) {
             free(plot.yhat);
@@ -65,7 +66,7 @@ static void work_out(const PeView *v, const PeChart *c) {
     plot.n = pe_plot_series(d, v->model, eq, x, plot.series, MAX_SERIES, &plot.total);
     if (!v->params) return;
     const PeStats *st = v->stats && v->stats->intervals_ok ? v->stats : NULL;
-    if (c->kind == PE_CHART_SENSITIVITY) plot.sens = malloc((size_t)POINTS * (size_t)pe_problem_nfree(&p) * sizeof(double));
+    if (c->kind == PE_CHART_SENSITIVITY) plot.sens = malloc((size_t)POINTS * (size_t)pe_problem_nfree(&p) * sizeof(f64));
     plot.curves = true;
     for (int i = 0; i < plot.n && plot.curves; i++) {
         if (c->kind == PE_CHART_SENSITIVITY && i != picked) continue;
@@ -113,15 +114,15 @@ static ImPlotSpec_c marker_style(int i, int all) {
     if (all > MANY) { /* small and faint, without a ring: where they are dense the colour builds up */
         s.MarkerSize = 2;
         s.MarkerLineColor = s.MarkerFillColor;
-        s.MarkerFillColor.w = s.MarkerLineColor.w = fmaxf(0.2f, 0.4f * sqrtf((float)MANY / (float)all));
+        s.MarkerFillColor.w = s.MarkerLineColor.w = fmaxf(0.2f, 0.4f * sqrtf((f32)MANY / (f32)all));
         if (s.Marker < ImPlotMarker_Cross) s.MarkerLineColor.w = 0;
     }
     return s;
 }
 
 /* A band, leaving gaps where it does not exist. */
-static void band(const char *label, int i, const double *half, float alpha) {
-    double lo[POINTS], hi[POINTS];
+static void band(const char *label, int i, const f64 *half, f32 alpha) {
+    f64 lo[POINTS], hi[POINTS];
     for (int k = 0; k < POINTS; k++) {
         lo[k] = plot.py[i][k] - half[k];
         hi[k] = plot.py[i][k] + half[k];
@@ -135,8 +136,8 @@ static void band(const char *label, int i, const double *half, float alpha) {
     }
 }
 
-static void line(const char *label, const double *x, const double *y, int stride_first, int stride, ImPlotSpec_c s) {
-    double part[POINTS];
+static void line(const char *label, const f64 *x, const f64 *y, int stride_first, int stride, ImPlotSpec_c s) {
+    f64 part[POINTS];
     for (int a = 0, b; a < POINTS; a = b + 1) {
         while (a < POINTS && !isfinite(y[a * stride + stride_first])) a++;
         for (b = a; b < POINTS && isfinite(y[b * stride + stride_first]); b++) part[b] = y[b * stride + stride_first];
@@ -154,7 +155,7 @@ static void series_label(const PeView *v, int i, char *out, size_t cap) {
     snprintf(out, cap, "%s##%d", plot.series[i].label[0] ? plot.series[i].label : pe_equation_name(v->model, plot.chart.eq), i);
 }
 
-static bool begin_plot(const char *x, const char *y, bool legend, float height) {
+static bool begin_plot(const char *x, const char *y, bool legend, f32 height) {
     if (plot.fresh) ImPlot_SetNextAxesToFit();
     plot.fresh = false;
     if (!ImPlot_BeginPlot("##plot", (ImVec2_c){-1, height}, ImPlotFlags_NoTitle | ImPlotFlags_NoMouseText | (legend ? 0 : ImPlotFlags_NoLegend)))
@@ -168,11 +169,11 @@ static bool begin_plot(const char *x, const char *y, bool legend, float height) 
 static void hover(const PeView *v, int n) {
     if (!ImPlot_IsPlotHovered()) return;
     const ImVec2_c mouse = igGetMousePos();
-    float best = 12 * 12;
+    f32 best = 12 * 12;
     int at = -1;
     for (int k = 0; k < n; k++) {
         const ImVec2_c q = ImPlot_PlotToPixels_double(plot.obs_x[k], plot.obs_y[k], IMPLOT_AUTO, IMPLOT_AUTO);
-        const float dx = q.x - mouse.x, dy = q.y - mouse.y, d2 = dx * dx + dy * dy;
+        const f32 dx = q.x - mouse.x, dy = q.y - mouse.y, d2 = dx * dx + dy * dy;
         if (d2 < best) best = d2, at = k;
     }
     if (!igBeginTooltip()) return;
@@ -216,7 +217,7 @@ static void draw_lines(const PeView *v, bool halo) {
     }
 }
 
-static void draw_curves(const PeView *v, const PeChart *c, float height, bool interactive) {
+static void draw_curves(const PeView *v, const PeChart *c, f32 height, bool interactive) {
     const PeModel *m = v->model;
     const int eq = c->eq, x = c->input;
     if (!plot.obs_x || !plot.obs_y || !plot.obs || !begin_plot(pe_input_name(m, x), pe_equation_name(m, eq), plot.n > 1, height)) return;
@@ -246,7 +247,7 @@ static void draw_curves(const PeView *v, const PeChart *c, float height, bool in
     ImPlot_EndPlot();
 }
 
-static void draw_residuals(const PeView *v, const PeChart *c, float height, bool interactive) {
+static void draw_residuals(const PeView *v, const PeChart *c, f32 height, bool interactive) {
     const PeModel *m = v->model;
     const int eq = c->eq, x = c->input;
     const PeDataset *d = v->data;
@@ -255,7 +256,7 @@ static void draw_residuals(const PeView *v, const PeChart *c, float height, bool
     if (!begin_plot(x < 0 ? "Predicted value" : pe_input_name(m, x), weighted ? "Weighted residual" : "Residual",
                     d->nrun > 1 && d->nrun <= MAX_SERIES, height))
         return;
-    const double zero = 0;
+    const f64 zero = 0;
     ImPlotSpec_c base = style(0);
     base.LineColor = ui_color(UI_DIM);
     base.LineWeight = 1;
@@ -280,7 +281,7 @@ static void draw_residuals(const PeView *v, const PeChart *c, float height, bool
     ImPlot_EndPlot();
 }
 
-static void draw_sensitivity(const PeView *v, const PeChart *c, float height, bool interactive) {
+static void draw_sensitivity(const PeView *v, const PeChart *c, f32 height, bool interactive) {
     const PeModel *m = v->model;
     const int eq = c->eq, x = c->input;
     if (!plot.curves || !plot.sens) return;
@@ -307,7 +308,7 @@ static void draw_sensitivity(const PeView *v, const PeChart *c, float height, bo
     if (interactive && all > shown) igSetItemTooltip("Showing the first %d of %d parameters.", shown, all);
 }
 
-void pe_chart_draw(const PeView *v, const PeChart *c, float height, bool interactive) {
+void pe_chart_draw(const PeView *v, const PeChart *c, f32 height, bool interactive) {
     work_out(v, c);
     if (c->kind == PE_CHART_RESIDUALS) draw_residuals(v, c, height, interactive);
     else if (c->kind == PE_CHART_SENSITIVITY) draw_sensitivity(v, c, height, interactive);

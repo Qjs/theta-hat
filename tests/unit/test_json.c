@@ -1,4 +1,5 @@
 #include "engine/json.h"
+#include "q_util.h"
 #include "suites.h"
 #include "unity.h"
 #include <math.h>
@@ -35,7 +36,7 @@ static void test_json_every_kind_of_value(void) {
 }
 
 static void test_json_numbers_read_back_exactly(void) {
-    const double values[] = {0.1, 1.0 / 3, 5e-324, 1.7976931348623157e308, -2.5e-7, 123456789012345680.0, 0};
+    const f64 values[] = {0.1, 1.0 / 3, 5e-324, 1.7976931348623157e308, -2.5e-7, 123456789012345680.0, 0};
     for (int i = 0; i < 7; i++) {
         PeJson j = {0};
         pe_json_num(&j, NULL, values[i]);

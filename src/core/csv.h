@@ -1,9 +1,9 @@
-#ifndef PE_CSV_H
-#define PE_CSV_H
+#pragma once
 
 #include "core/diag.h"
 #include "core/lang.h"
 #include "core/number.h"
+#include "q_util.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -15,8 +15,8 @@ typedef enum { PE_CELL_NUM, PE_CELL_BLANK, PE_CELL_TEXT, PE_CELL_BELOW, PE_CELL_
 
 typedef struct {
     PeCellKind kind;
-    double num; /* NUM, BELOW (<num) and ABOVE (>num) */
-    int text;   /* offset of the cell's text in the pool */
+    f64 num;  /* NUM, BELOW (<num) and ABOVE (>num) */
+    int text; /* offset of the cell's text in the pool */
 } PeCell;
 
 typedef struct {
@@ -43,12 +43,11 @@ bool pe_csv_read(const void *bytes, size_t len, const char *file, const PeCsvOpt
 void pe_raw_free(PeRawTable *t);
 
 /* Kind and value of one cell's text. */
-PeCellKind pe_cell_parse(const char *text, bool decimal_comma, double *num);
+PeCellKind pe_cell_parse(const char *text, bool decimal_comma, f64 *num);
 
 /* Turn any label into a usable name; fallback is used when nothing is left of it. */
 void pe_name_adjust(const char *label, const char *fallback, char out[PE_NAME_CAP]);
 
 #ifdef __cplusplus
 }
-#endif
 #endif

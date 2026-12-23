@@ -1,4 +1,5 @@
 #include "session.h"
+#include "q_util.h"
 #include "suites.h"
 #include "unity.h"
 #include <math.h>
@@ -25,7 +26,7 @@ static PeParamRow *row(PeSession *s, const char *name) {
         if (!strcmp(pe_session_param(s, i)->name, name)) return pe_session_param(s, i);
     return NULL;
 }
-static void start(PeSession *s, const char *name, double v) {
+static void start(PeSession *s, const char *name, f64 v) {
     PeParamRow *r = row(s, name);
     TEST_ASSERT_NOT_NULL_MESSAGE(r, name);
     r->start = v;
@@ -124,7 +125,7 @@ static void test_session_fits_and_reports(void) {
     TEST_ASSERT_EQUAL_STRING_LEN("Converged after ", v.note, 16);
     pe_session_tick(s, 1);
     TEST_ASSERT_EQUAL_UINT(v.version, view(s).version); /* nothing changed */
-    const double wide = v.stats->hi[0] - v.stats->lo[0], a = v.params[0];
+    const f64 wide = v.stats->hi[0] - v.stats->lo[0], a = v.params[0];
     pe_session_set_level(s, 0.90);
     TEST_ASSERT_NOT_EQUAL(v.version, view(s).version);
     v = view(s);
@@ -176,7 +177,7 @@ static void test_session_drops_old_results(void) {
     pe_session_edit_cell(s, 0, 1, "3.1"); /* same value */
     TEST_ASSERT_NOT_NULL(view(s).params);
 
-    const unsigned before = view(s).version;
+    const u32 before = view(s).version;
     pe_session_set_text(s, "y = log(a - x)");
     TEST_ASSERT_NOT_EQUAL(before, view(s).version);
     TEST_ASSERT_NULL(view(s).params);

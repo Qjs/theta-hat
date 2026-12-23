@@ -1,4 +1,5 @@
 #include "helpers.h"
+#include "q_util.h"
 #include "unity.h"
 #include <stdio.h>
 #include <string.h>
@@ -28,7 +29,7 @@ void nist_read(const char *name, Nist *o) {
     size_t len = (size_t)sprintf(o->csv, "y,x\n");
     while (fgets(line, sizeof line, f)) {
         int k;
-        double v[4], x, y;
+        f64 v[4], x, y;
         if (sscanf(line, " b%d = %lf %lf %lf %lf", &k, &v[0], &v[1], &v[2], &v[3]) == 5) {
             o->start[0][k - 1] = v[0];
             o->start[1][k - 1] = v[1];
@@ -51,7 +52,7 @@ void nist_read(const char *name, Nist *o) {
 }
 
 PeFit *nist_fit(Case *c, const Nist *n, int start, PeFitStatus *status) {
-    double s[9];
+    f64 s[9];
     for (int k = 0; k < n->np; k++) {
         char b[4];
         snprintf(b, sizeof b, "b%d", k + 1);

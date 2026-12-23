@@ -1,4 +1,5 @@
 #include "core/highlight.h"
+#include "q_util.h"
 #include "core/number.h"
 
 #include <string.h>
@@ -47,7 +48,7 @@ int pe_highlight(const char *src, int len, const PeModel *m, PeSpan *out, int ca
             }
         } else {
             const int number = (int)pe_number_length(src + i, (size_t)(len - i), '.');
-            i += number > 0 ? number : 1;
+            i += MAX(number, 1);
             if (number > 0) style = PE_HL_NUMBER;
         }
         if (style >= 0) out[n++] = (PeSpan){start, i - start, (PeHighlight)style};

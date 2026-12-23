@@ -1,8 +1,8 @@
-#ifndef PE_SESSION_H
-#define PE_SESSION_H
+#pragma once
 
 #include "core/fit.h"
 #include "core/stats.h"
+#include "q_util.h"
 
 /* Everything the application knows, without a window. Results always belong to the current model
  * and data: any change to either cancels a running fit and removes old results. */
@@ -23,14 +23,14 @@ int pe_session_add_row(PeSession *s);
 bool pe_session_delete_row(PeSession *s, int row);
 bool pe_session_add_column(PeSession *s, const char *name);
 
-void pe_session_set_level(PeSession *s, double level); /* such as 0.95; changes intervals only */
+void pe_session_set_level(PeSession *s, f64 level); /* such as 0.95; changes intervals only */
 
 /* The parameter table, in the model's order. While the model has an error these are the rows of the
  * last valid one. Values are remembered by name when a parameter leaves the model and returns. */
 typedef struct {
     char name[PE_NAME_CAP];
     bool per_run;
-    double start, lo, hi; /* start is NaN until set; no bound is an infinity */
+    f64 start, lo, hi; /* start is NaN until set; no bound is an infinity */
 } PeParamRow;
 int pe_session_nparam(const PeSession *s);
 PeParamRow *pe_session_param(PeSession *s, int i); /* call pe_session_params_changed after editing */
@@ -38,13 +38,13 @@ void pe_session_params_changed(PeSession *s, bool bounds_changed);
 
 bool pe_session_can_fit(const PeSession *s, const char **why_not);
 bool pe_session_fit(PeSession *s, const PeFitOptions *o); /* false: see the view's note */
-void pe_session_tick(PeSession *s, double budget_ms);     /* advances a running fit by at least one step */
+void pe_session_tick(PeSession *s, f64 budget_ms);        /* advances a running fit by at least one step */
 void pe_session_cancel(PeSession *s);
 
 /* Read-only; valid until the next call that changes the session. Pointers are NULL when there is
  * nothing current to show. */
 typedef struct {
-    unsigned version; /* changes whenever the model, data, parameters or intervals do */
+    u32 version; /* changes whenever the model, data, parameters or intervals do */
     const PeModel *model;
     const PeTape *tape;
     const PeTable *table;
@@ -57,8 +57,8 @@ typedef struct {
     PeFitStatus fit_status;
     const char *note;                         /* how the last fit went, in words; may be empty */
     int iterations;
-    double sse, level;
-    const double *params;                     /* free vector */
+    f64 sse, level;
+    const f64 *params;                     /* free vector */
     const PeStats *stats;
 } PeView;
 void pe_session_view(const PeSession *s, PeView *v);
@@ -74,5 +74,3 @@ char *pe_session_template_csv(const PeSession *s);
 
 /* Tests only: make the compiled model wrong, to prove the cross-check notices. */
 void pe_session_break_tape(PeSession *s);
-
-#endif

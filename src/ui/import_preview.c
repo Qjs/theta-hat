@@ -1,5 +1,6 @@
 /* What a file will become, before it becomes that. */
 #include "import.h"
+#include "q_util.h"
 #include "ui/data_pane.h"
 #include "ui/help.h"
 #include "ui/theme.h"
@@ -135,7 +136,7 @@ static void file_list(void) {
     }
 }
 
-static void sample(const PeView *v, float height) {
+static void sample(const PeView *v, f32 height) {
     const PeRawTable *r = &im.files[shown_file].raw;
     const bool typed = im.options.first_row_is_data && im.nnames == r->ncol;
     if (!igBeginTable("sample", r->ncol, ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg,
@@ -184,8 +185,8 @@ bool pe_import_draw(PeSession *s) {
     offered = false;
     const ImGuiViewport *vp = igGetMainViewport();
     ImVec2_c size = {vp->WorkSize.x * 0.75f, vp->WorkSize.y * 0.85f};
-    if (size.x > 900) size.x = 900;
-    if (size.y > 680) size.y = 680;
+    size.x = MIN(size.x, 900);
+    size.y = MIN(size.y, 680);
     igSetNextWindowSize(size, ImGuiCond_Appearing);
     igSetNextWindowPos((ImVec2_c){vp->WorkPos.x + vp->WorkSize.x / 2, vp->WorkPos.y + vp->WorkSize.y / 2}, ImGuiCond_Appearing,
                        (ImVec2_c){0.5f, 0.5f});
@@ -196,7 +197,7 @@ bool pe_import_draw(PeSession *s) {
     if (stale) refresh(&v);
 
     bool done = false, imported = false;
-    const float footer = igGetFrameHeightWithSpacing() + 8;
+    const f32 footer = igGetFrameHeightWithSpacing() + 8;
     if (igBeginChild_Str("body", (ImVec2_c){0, -footer}, 0, 0)) {
         file_list();
         options(&v);
@@ -215,8 +216,8 @@ bool pe_import_draw(PeSession *s) {
             char line[80];
             snprintf(line, sizeof line, f->raw.nrow > PREVIEW_ROWS ? "First %d of %d rows" : "All rows", PREVIEW_ROWS, f->raw.nrow);
             ui_text(UI_DIM, line);
-            const float room = igGetContentRegionAvail().y;
-            sample(&v, room > 160 ? room : 160);
+            const f32 room = igGetContentRegionAvail().y;
+            sample(&v, MAX(room, 160));
         }
     }
     igEndChild();

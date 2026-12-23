@@ -1,4 +1,5 @@
 #include "core/tape.h"
+#include "q_util.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -22,13 +23,13 @@ bool pe_tape_validate(const PeTape *t) {
     return true;
 }
 
-bool pe_tape_eval(const PeTape *t, const double *in, double *out, double *reg) {
+bool pe_tape_eval(const PeTape *t, const f64 *in, f64 *out, f64 *reg) {
     memcpy(reg, in, (size_t)t->nin * sizeof *reg);
     if (t->nconst) memcpy(reg + t->nin, t->consts, (size_t)t->nconst * sizeof *reg);
-    double *r = reg + t->nin + t->nconst;
+    f64 *r = reg + t->nin + t->nconst;
     for (int i = 0; i < t->nins; i++) {
         const PeIns *n = &t->ins[i];
-        const double a = reg[n->a], b = reg[n->b];
+        const f64 a = reg[n->a], b = reg[n->b];
         switch ((PeTapeOp)n->op) {
         case PE_T_ADD: r[i] = a + b; break;
         case PE_T_SUB: r[i] = a - b; break;

@@ -1,4 +1,5 @@
 #include "core/bind.h"
+#include "q_util.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -23,7 +24,7 @@ static void cell_error(PeDiags *d, const PeTable *t, int row, int col, const cha
 }
 
 /* The cell's number, or a message and false. */
-static bool number_in(PeDiags *d, const PeTable *t, int row, int col, double *out) {
+static bool number_in(PeDiags *d, const PeTable *t, int row, int col, f64 *out) {
     const PeCell *c = pe_table_cell(t, row, col);
     if (c->kind == PE_CELL_NUM) {
         *out = c->num;
@@ -34,7 +35,7 @@ static bool number_in(PeDiags *d, const PeTable *t, int row, int col, double *ou
         return false;
     }
     char what[160];
-    double v;
+    f64 v;
     const char *text = pe_table_text(t, row, col);
     if (c->kind == PE_CELL_TEXT && pe_parse_number(text, strlen(text), true, &v)) {
         snprintf(what, sizeof what, ": \"%.40s\" uses a decimal comma. Load the file again and turn on decimal commas, or use a point.",
@@ -55,8 +56,8 @@ static void shorten(const char *label, char out[PE_NAME_CAP]) {
         return;
     }
     size_t head = 30, tail = n - 28;
-    while (head && ((unsigned char)label[head] & 0xC0) == 0x80) head--; /* whole characters only */
-    while (((unsigned char)label[tail] & 0xC0) == 0x80) tail++;
+    while (head && ((u8)label[head] & 0xC0) == 0x80) head--; /* whole characters only */
+    while (((u8)label[tail] & 0xC0) == 0x80) tail++;
     snprintf(out, PE_NAME_CAP, "%.*s...%s", (int)head, label, label + tail);
 }
 
@@ -139,7 +140,7 @@ bool pe_bind(const PeModel *m, const PeTable *t, PeDataset *s, PeDiags *d) {
         }
         for (int i = 0; i < m->ninput; i++)
             number_in(d, t, r, m->sym[m->input_sym[i]].column, &s->in[r * m->ninput + i]);
-        double w = 1;
+        f64 w = 1;
         if (m->weight_column >= 0 && number_in(d, t, r, m->weight_column, &w) && !(w > 0))
             cell_error(d, t, r, m->weight_column, "numbers", ": a weight must be greater than 0.");
         for (int e = 0; e < m->neq; e++) {
@@ -154,7 +155,7 @@ bool pe_bind(const PeModel *m, const PeTable *t, PeDataset *s, PeDiags *d) {
                 cell_error(d, t, r, y->column, "numbers", ": values beyond a limit are not supported yet. Leave the cell blank to skip it.");
                 continue;
             }
-            double v;
+            f64 v;
             if (!number_in(d, t, r, y->column, &v)) continue;
             s->obs_row[s->nobs] = r;
             s->obs_eq[s->nobs] = e;

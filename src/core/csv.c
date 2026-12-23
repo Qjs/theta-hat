@@ -1,4 +1,5 @@
 #include "core/csv.h"
+#include "q_util.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -149,7 +150,7 @@ static char detect_delim(const char *s, size_t len) {
 }
 
 /* Length of a valid UTF-8 sequence at s, or 0. */
-static size_t utf8_length(const unsigned char *s, size_t left) {
+static size_t utf8_length(const u8 *s, size_t left) {
     size_t n = s[0] < 0x80 ? 1 : s[0] >= 0xC2 && s[0] < 0xE0 ? 2 : s[0] >= 0xE0 && s[0] < 0xF0 ? 3 : s[0] >= 0xF0 && s[0] < 0xF5 ? 4 : 0;
     if (!n || n > left) return 0;
     for (size_t i = 1; i < n; i++)
@@ -161,7 +162,7 @@ static size_t utf8_length(const unsigned char *s, size_t left) {
 }
 
 /* Copy with \n line ends and "?" for bytes that are not UTF-8. */
-static char *clean_text(const unsigned char *s, size_t len, size_t *out_len) {
+static char *clean_text(const u8 *s, size_t len, size_t *out_len) {
     char *t = malloc(len + 1);
     if (!t) return NULL;
     size_t n = 0;
@@ -185,7 +186,7 @@ static char *clean_text(const unsigned char *s, size_t len, size_t *out_len) {
     return t;
 }
 
-PeCellKind pe_cell_parse(const char *text, bool decimal_comma, double *num) {
+PeCellKind pe_cell_parse(const char *text, bool decimal_comma, f64 *num) {
     while (*text == ' ' || *text == '\t') text++;
     const size_t n = strlen(text);
     if (!n) return PE_CELL_BLANK;
@@ -237,7 +238,7 @@ static void name_columns(PeRawTable *t) {
             int same = 0;
             while (same < c && strcmp(t->names[same], t->names[c]) != 0) same++;
             if (same == c) break;
-            snprintf(t->names[c] + (base < PE_NAME_CAP - 8 ? base : PE_NAME_CAP - 8), 8, "_%d", k % 1000);
+            snprintf(t->names[c] + MIN(base, PE_NAME_CAP - 8), 8, "_%d", k % 1000);
         }
     }
 }
@@ -249,7 +250,7 @@ static void name_columns(PeRawTable *t) {
     } while (0)
 
 /* Checks that need no parsing. Returns false after adding a message. */
-static bool plausible_text(const unsigned char *s, size_t len, const char *file, PeDiags *d) {
+static bool plausible_text(const u8 *s, size_t len, const char *file, PeDiags *d) {
     if (len > PE_MAX_FILE) {
         FAIL("limits", 0, "%s is larger than 8 MB. Split it into smaller files.", file);
         return false;
@@ -295,7 +296,7 @@ static void copy_label(char *out, size_t cap, const char *s) {
     size_t n = strlen(s);
     if (n >= cap) {
         n = cap - 1;
-        while (n && ((unsigned char)s[n] & 0xC0) == 0x80) n--;
+        while (n && ((u8)s[n] & 0xC0) == 0x80) n--;
     }
     memcpy(out, s, n);
     out[n] = 0;
@@ -322,7 +323,7 @@ static bool fill(PeRawTable *t, Records *r, const PeCsvOptions *o, int ncol) {
     if (!t->names || !t->original_names || !t->cells || !t->row_line) return false;
     t->looks_headerless = true;
     for (int k = 0; k < nkeep; k++) {
-        double v;
+        f64 v;
         const Field *f = &r->fields[r->records[0].first + keep[k]];
         const char *label = r->pool + f->text;
         const PeCellKind kind = pe_cell_parse(label, o->decimal_comma, &v);
@@ -338,7 +339,7 @@ static bool fill(PeRawTable *t, Records *r, const PeCsvOptions *o, int ncol) {
             const char *text = r->pool + r->fields[rec->first + keep[k]].text;
             cell->text = (int)(text - r->pool);
             cell->kind = pe_cell_parse(text, o->decimal_comma, &cell->num);
-            double v;
+            f64 v;
             if (cell->kind == PE_CELL_TEXT && !o->decimal_comma && pe_cell_parse(text, true, &v) != PE_CELL_TEXT)
                 t->has_decimal_commas = true;
         }
@@ -350,7 +351,7 @@ static bool fill(PeRawTable *t, Records *r, const PeCsvOptions *o, int ncol) {
 
 bool pe_csv_read(const void *bytes, size_t len, const char *file, const PeCsvOptions *o, PeRawTable *out, PeDiags *d) {
     memset(out, 0, sizeof *out);
-    const unsigned char *s = bytes;
+    const u8 *s = bytes;
     if (!plausible_text(s, len, file, d)) return false;
     if (len >= 3 && !memcmp(s, "\xEF\xBB\xBF", 3)) s += 3, len -= 3;
 

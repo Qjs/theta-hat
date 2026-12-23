@@ -1,12 +1,13 @@
 #include "core/lang.h"
 #include "core/number.h"
+#include "q_util.h"
 #include "suites.h"
 #include "unity.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
 
-static double value(const char *expr) {
+static f64 value(const char *expr) {
     char src[4096];
     snprintf(src, sizeof src, "y = %s", expr);
     PeProgram p;
@@ -14,7 +15,7 @@ static double value(const char *expr) {
     pe_diag_clear(&d);
     bool ok = pe_parse(src, strlen(src), &p, &d);
     TEST_ASSERT_TRUE_MESSAGE(ok, d.n ? d.items[0].msg : expr);
-    double v = NAN;
+    f64 v = NAN;
     int bad;
     TEST_ASSERT_TRUE_MESSAGE(pe_direct_eval(&p, p.st[0].node, NULL, &v, &bad), expr);
     pe_program_free(&p);
@@ -138,7 +139,7 @@ static void test_lang_limits(void) {
         bool ok = pe_parse(big, n, &p, &d);
         TEST_ASSERT_EQUAL_INT(terms == 2048, ok);
         if (ok) {
-            double v;
+            f64 v;
             int bad;
             TEST_ASSERT_TRUE(pe_direct_eval(&p, p.st[0].node, NULL, &v, &bad));
             TEST_ASSERT_EQUAL_DOUBLE(2048, v);
@@ -159,12 +160,12 @@ static void test_lang_limits(void) {
 static void test_lang_eval_names_the_failing_operation(void) {
     const struct { const char *src; int col; } cases[] = {
         {"y = 1 + log(-1)", 9}, {"y = 2*sqrt(-1)", 7}, {"y = 1/0", 6}, {"y = (-2)^0.5", 9}};
-    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+    for (int i = 0; i < ARRAY_LEN(cases); i++) {
         PeProgram p;
         PeDiags d;
         pe_diag_clear(&d);
         TEST_ASSERT_TRUE(pe_parse(cases[i].src, strlen(cases[i].src), &p, &d));
-        double v;
+        f64 v;
         int bad = -1;
         TEST_ASSERT_FALSE_MESSAGE(pe_direct_eval(&p, p.st[0].node, NULL, &v, &bad), cases[i].src);
         TEST_ASSERT_EQUAL_INT_MESSAGE(cases[i].col, p.nodes[bad].col, cases[i].src);
@@ -179,7 +180,7 @@ static void test_lang_numbers(void) {
     error("y = 0x10", 1, 6, "0*x10");
     error("y = 1e999", 1, 5, "too large");
 
-    double v = 0;
+    f64 v = 0;
     TEST_ASSERT_TRUE(pe_parse_number(" -.5 ", 5, false, &v));
     TEST_ASSERT_EQUAL_DOUBLE(-0.5, v);
     TEST_ASSERT_TRUE(pe_parse_number("+1e3", 4, false, &v));
@@ -187,14 +188,14 @@ static void test_lang_numbers(void) {
     TEST_ASSERT_TRUE(pe_parse_number("1,5", 3, true, &v));
     TEST_ASSERT_EQUAL_DOUBLE(1.5, v);
     const char *bad[] = {"", " ", "12abc", "0x10", "NaN", "inf", "1e999", "12.3.4", "1,5", ".", "e5", "--1", "1 2"};
-    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++)
+    for (int i = 0; i < ARRAY_LEN(bad); i++)
         TEST_ASSERT_FALSE_MESSAGE(pe_parse_number(bad[i], strlen(bad[i]), false, &v), bad[i]);
 }
 
 static void test_lang_name_rules(void) {
     TEST_ASSERT_TRUE(pe_name_valid("k_2"));
     const char *bad[] = {"", "2k", "_k", "a b", "exp", "fixed", "per_run", "run", "k-1"};
-    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) TEST_ASSERT_FALSE_MESSAGE(pe_name_valid(bad[i]), bad[i]);
+    for (int i = 0; i < ARRAY_LEN(bad); i++) TEST_ASSERT_FALSE_MESSAGE(pe_name_valid(bad[i]), bad[i]);
 }
 
 static void test_lang_refuses_numbers_too_small_to_store(void) {

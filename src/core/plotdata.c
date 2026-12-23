@@ -1,13 +1,13 @@
 #include "core/plotdata.h"
+#include "q_util.h"
 
 #include <math.h>
-#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 void pe_plot_depends(const PeModel *m, int eq, bool inputs[PE_MAX_INPUTS], bool *per_run) {
-    uint32_t in[PE_MAX_EQUATIONS] = {0}; /* PE_MAX_INPUTS is 32 */
+    u32 in[PE_MAX_EQUATIONS] = {0}; /* PE_MAX_INPUTS is 32 */
     bool run[PE_MAX_EQUATIONS] = {false};
     for (int e = 0; e <= eq; e++) { /* dependencies come first */
         const int root = m->sym[m->eq_sym[e]].node;
@@ -16,7 +16,7 @@ void pe_plot_depends(const PeModel *m, int eq, bool inputs[PE_MAX_INPUTS], bool 
         for (int i = first; i <= root; i++) {
             if (m->prog->nodes[i].op != PE_NAME) continue;
             const PeSymbol *y = &m->sym[m->by_name[m->prog->nodes[i].name]];
-            if (y->role == PE_INPUT) in[e] |= UINT32_C(1) << y->slot;
+            if (y->role == PE_INPUT) in[e] |= BIT(y->slot);
             else if (y->role == PE_PARAM_RUN) run[e] = true;
             else if (y->role == PE_EQUATION) {
                 in[e] |= in[y->slot];
@@ -24,7 +24,7 @@ void pe_plot_depends(const PeModel *m, int eq, bool inputs[PE_MAX_INPUTS], bool 
             }
         }
     }
-    for (int k = 0; k < PE_MAX_INPUTS; k++) inputs[k] = in[eq] >> k & 1;
+    for (int k = 0; k < PE_MAX_INPUTS; k++) inputs[k] = HAS_BIT(in[eq], k);
     *per_run = run[eq];
 }
 
@@ -73,12 +73,12 @@ int pe_plot_series(const PeDataset *d, const PeModel *m, int eq, int input, PeSe
         memset(use, true, (size_t)d->nrow);
     }
     int n = 0;
-    double from = INFINITY, to = -INFINITY;
+    f64 from = INFINITY, to = -INFINITY;
     for (int r = 0; r < d->nrow; r++) {
         if (!use[r]) continue;
-        const double *in = d->in + r * d->ninput, x = in[input];
-        if (x < from) from = x;
-        if (x > to) to = x;
+        const f64 *in = d->in + r * d->ninput, x = in[input];
+        from = MIN(from, x);
+        to = MAX(to, x);
         PeSeries s = base;
         s.run = d->row_run[r];
         memcpy(s.held, in, (size_t)d->ninput * sizeof *in);
@@ -90,8 +90,8 @@ int pe_plot_series(const PeDataset *d, const PeModel *m, int eq, int input, PeSe
             s.from = s.to = x;
             out[n++] = s;
         } else if (k < n) {
-            if (x < out[k].from) out[k].from = x;
-            if (x > out[k].to) out[k].to = x;
+            out[k].from = MIN(out[k].from, x);
+            out[k].to = MAX(out[k].to, x);
         }
     }
     free(use);

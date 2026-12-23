@@ -1,9 +1,9 @@
-#ifndef PE_UI_THEME_H
-#define PE_UI_THEME_H
+#pragma once
 
 #define CIMGUI_DEFINE_ENUMS_AND_STRUCTS
 #include "cimgui.h"
 #include "cimplot.h"
+#include "q_util.h"
 
 typedef enum {
     UI_TEXT, UI_DIM, UI_ACCENT, UI_ERROR, UI_WARN, UI_OK, UI_PANEL, UI_FIELD, UI_LINE,
@@ -16,7 +16,7 @@ ImU32 ui_color32(UiColor c);
 ImVec4_c ui_series_color(int i); /* neighbours are distinct for colour-blind readers; repeats after 8 */
 
 /* Load fonts and colours. Call once after creating the contexts, then ui_theme_set to switch. */
-void ui_theme_init(float scale);
+void ui_theme_init(f32 scale);
 void ui_theme_set(bool dark);
 bool ui_theme_is_dark(void);
 
@@ -33,8 +33,6 @@ bool ui_primary_button(const char *label);
 /* Did the user press Escape in this dialog, and not to leave a field or list inside it? */
 bool ui_escape(void);
 /* A pane with a heading. Always call ui_pane_end. */
-bool ui_pane_begin(const char *title, float width, float height);
+bool ui_pane_begin(const char *title, f32 width, f32 height);
 void ui_pane_end(void);
 void ui_same_line(void);
-
-#endif

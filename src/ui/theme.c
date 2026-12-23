@@ -1,12 +1,13 @@
 #include "ui/theme.h"
+#include "q_util.h"
 
-extern const unsigned char pe_font_body[], pe_font_title[], pe_font_mono[];
-extern const unsigned int pe_font_body_size, pe_font_title_size, pe_font_mono_size;
+extern const u8 pe_font_body[], pe_font_title[], pe_font_mono[];
+extern const u32 pe_font_body_size, pe_font_title_size, pe_font_mono_size;
 
 ImFont *ui_font_body, *ui_font_title, *ui_font_mono;
 static bool dark_now;
 
-#define RGB(hex) {(float)((hex) >> 16 & 255) / 255.0f, (float)((hex) >> 8 & 255) / 255.0f, (float)((hex) & 255) / 255.0f, 1.0f}
+#define RGB(hex) {(f32)((hex) >> 16 & 255) / 255.0f, (f32)((hex) >> 8 & 255) / 255.0f, (f32)((hex) & 255) / 255.0f, 1.0f}
 
 static const ImVec4_c COLORS[2][UI_COLOR_COUNT] = {
     { /* light */
@@ -36,7 +37,7 @@ ImVec4_c ui_series_color(int i) {
     return (dark_now ? dark : light)[i % 8];
 }
 
-static ImVec4_c fade(ImVec4_c c, float a) {
+static ImVec4_c fade(ImVec4_c c, f32 a) {
     c.w = a;
     return c;
 }
@@ -85,7 +86,7 @@ void ui_theme_set(bool dark) {
     p->Colors[ImPlotCol_LegendBorder] = line;
 }
 
-static ImFont *font(const unsigned char *data, unsigned int size) {
+static ImFont *font(const u8 *data, u32 size) {
     ImFontConfig *cfg = ImFontConfig_ImFontConfig();
     cfg->FontDataOwnedByAtlas = false;
     ImFont *f = ImFontAtlas_AddFontFromMemoryTTF(igGetIO_Nil()->Fonts, (void *)(size_t)data, (int)size, 0, cfg, NULL);
@@ -93,7 +94,7 @@ static ImFont *font(const unsigned char *data, unsigned int size) {
     return f;
 }
 
-void ui_theme_init(float scale) {
+void ui_theme_init(f32 scale) {
     ui_font_body = font(pe_font_body, pe_font_body_size);
     ui_font_title = font(pe_font_title, pe_font_title_size);
     ui_font_mono = font(pe_font_mono, pe_font_mono_size);
@@ -153,7 +154,7 @@ bool ui_escape(void) {
            igIsKeyPressed_Bool(ImGuiKey_Escape, false) && igGetFrameCount() - busy_frame > 1;
 }
 
-bool ui_pane_begin(const char *title, float width, float height) {
+bool ui_pane_begin(const char *title, f32 width, f32 height) {
     const bool open = igBeginChild_Str(title, (ImVec2_c){width, height}, ImGuiChildFlags_Borders, 0);
     igPushFont(ui_font_title, 0);
     igTextUnformatted(title, NULL);

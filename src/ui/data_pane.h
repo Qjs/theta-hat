@@ -1,5 +1,4 @@
-#ifndef PE_UI_DATA_PANE_H
-#define PE_UI_DATA_PANE_H
+#pragma once
 
 #include "session.h"
 
@@ -11,5 +10,3 @@ void pe_import_file(const char *name, const void *bytes, size_t len);
 void pe_import_offer(void);
 bool pe_import_open(void);
 bool pe_import_draw(PeSession *s); /* the preview; true when data was imported */
-
-#endif

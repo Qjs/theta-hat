@@ -1,4 +1,5 @@
 #include "plot/raster.h"
+#include "q_util.h"
 #include "suites.h"
 #include "unity.h"
 #include <math.h>
@@ -6,13 +7,13 @@
 #include <string.h>
 
 enum { W = 16, H = 12 };
-static unsigned char *px; /* its exact size, so that the checked build notices any step outside */
+static u8 *px; /* its exact size, so that the checked build notices any step outside */
 
-static ImDrawVert vert(float x, float y, float u, float v, ImU32 col) { return (ImDrawVert){{x, y}, {u, v}, col}; }
+static ImDrawVert vert(f32 x, f32 y, f32 u, f32 v, ImU32 col) { return (ImDrawVert){{x, y}, {u, v}, col}; }
 
 /* Draw triangles in one command with a clip rectangle and a texture. */
 static void draw(ImDrawVert *v, int nv, ImDrawIdx *idx, int ni, ImVec4_c clip, ImTextureData *tex) {
-    ImDrawCmd cmd = {.ClipRect = clip, .TexRef = {tex, 0}, .ElemCount = (unsigned)ni};
+    ImDrawCmd cmd = {.ClipRect = clip, .TexRef = {tex, 0}, .ElemCount = (u32)ni};
     ImDrawList list = {0};
     list.CmdBuffer = (ImVector_ImDrawCmd){1, 1, &cmd};
     list.VtxBuffer = (ImVector_ImDrawVert){nv, nv, v};
@@ -29,7 +30,7 @@ static void clear(void) {
 }
 static int red(int x, int y) { return px[(y * W + x) * 4]; }
 static const ImVec4_c ALL = {0, 0, W, H};
-static void quad(float x0, float y0, float x1, float y1, ImU32 col, ImVec4_c clip, ImTextureData *tex) {
+static void quad(f32 x0, f32 y0, f32 x1, f32 y1, ImU32 col, ImVec4_c clip, ImTextureData *tex) {
     ImDrawVert v[] = {vert(x0, y0, 0, 0, col), vert(x1, y0, 1, 0, col), vert(x1, y1, 1, 1, col), vert(x0, y1, 0, 1, col)};
     ImDrawIdx i[] = {0, 1, 2, 0, 2, 3};
     draw(v, 4, i, 6, clip, tex);
@@ -66,9 +67,9 @@ static void test_raster_clips(void) {
 }
 
 static void test_raster_textures(void) {
-    unsigned char texels[4 * 3 * 4], alpha[4 * 3];
-    for (int i = 0; i < 48; i++) texels[i] = i % 4 == 3 ? 255 : (unsigned char)(5 * i);
-    for (int i = 0; i < 12; i++) alpha[i] = (unsigned char)(20 * i);
+    u8 texels[4 * 3 * 4], alpha[4 * 3];
+    for (int i = 0; i < 48; i++) texels[i] = i % 4 == 3 ? 255 : (u8)(5 * i);
+    for (int i = 0; i < 12; i++) alpha[i] = (u8)(20 * i);
     ImTextureData t = {.Format = ImTextureFormat_RGBA32, .Width = 4, .Height = 3, .BytesPerPixel = 4, .Pixels = texels};
     clear();
     quad(6, 2, 10, 5, 0xFFFFFFFFu, ALL, &t);
@@ -87,12 +88,12 @@ static void test_raster_blends_corner_colours(void) {
     ImDrawVert v[] = {vert(0, 0, 0, 0, 0xFF000000u), vert(W, 0, 0, 0, RED), vert(W, H, 0, 0, RED), vert(0, H, 0, 0, 0xFF000000u)};
     ImDrawIdx i[] = {0, 1, 2, 0, 2, 3};
     draw(v, 4, i, 6, ALL, NULL);
-    for (int x = 0; x < W; x++) TEST_ASSERT_INT_WITHIN(1, (int)(255 * (x + 0.5) / (double)W), red(x, 7));
+    for (int x = 0; x < W; x++) TEST_ASSERT_INT_WITHIN(1, (int)(255 * (x + 0.5) / (f64)W), red(x, 7));
 }
 
 static void test_raster_survives_anything(void) {
     clear();
-    const float odd[] = {NAN, INFINITY, -INFINITY, 1e30f, -1e30f, 1e6f, -1e6f, 0, 3, 999};
+    const f32 odd[] = {NAN, INFINITY, -INFINITY, 1e30f, -1e30f, 1e6f, -1e6f, 0, 3, 999};
     for (int a = 0; a < 10; a++)
         for (int b = 0; b < 10; b++) {
             quad(odd[a], odd[b], odd[b], odd[a], RED, ALL, NULL);
@@ -102,7 +103,7 @@ static void test_raster_survives_anything(void) {
     ImDrawIdx far_away[] = {0, 1, 60000}, none[1] = {0};
     draw(v, 3, far_away, 3, ALL, NULL); /* not a corner of the list */
     draw(v, 3, none, 0, ALL, NULL);
-    unsigned char texel[4] = {1, 2, 3, 4};
+    u8 texel[4] = {1, 2, 3, 4};
     ImTextureData t = {.Format = ImTextureFormat_RGBA32, .Width = 1, .Height = 1, .BytesPerPixel = 4, .Pixels = texel};
     v[1].uv.x = NAN;
     v[2].uv.y = 1e30f;

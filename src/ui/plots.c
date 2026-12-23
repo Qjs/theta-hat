@@ -1,5 +1,6 @@
 #include "ui/plots.h"
 #include "plot/chart.h"
+#include "q_util.h"
 #include "ui/theme.h"
 
 #include <math.h>
@@ -19,7 +20,7 @@ static int sens_series;
 
 /* ---- choosing what to plot ----------------------------------------------------- */
 
-static bool combo(const char *label, const char *const *names, int n, int *at, float width) {
+static bool combo(const char *label, const char *const *names, int n, int *at, f32 width) {
     igAlignTextToFramePadding();
     igTextUnformatted(label, NULL);
     ui_same_line();
@@ -80,7 +81,7 @@ static int choose_x(const PeModel *m, Tab tab, int eq) {
 
 static void choose_level(PeSession *s, PeView *v) {
     static const char *const names[] = {"80%", "90%", "95%", "99%"};
-    static const double levels[] = {0.80, 0.90, 0.95, 0.99};
+    static const f64 levels[] = {0.80, 0.90, 0.95, 0.99};
     int at = 2;
     for (int i = 0; i < 4; i++)
         if (fabs(levels[i] - v->level) < 1e-9) at = i;
@@ -89,9 +90,9 @@ static void choose_level(PeSession *s, PeView *v) {
     pe_session_view(s, v);
 }
 
-static float plot_height(void) {
-    const float height = igGetContentRegionAvail().y;
-    return height > 120 ? height : 120;
+static f32 plot_height(void) {
+    const f32 height = igGetContentRegionAvail().y;
+    return MAX(height, 120);
 }
 
 static void too_many(const PeChartInfo *info) {

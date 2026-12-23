@@ -1,5 +1,6 @@
 #include "engine/engine.h"
 #include "core/helptext.h"
+#include "q_util.h"
 #include "suites.h"
 #include "unity.h"
 #include <math.h>
@@ -19,7 +20,7 @@ static PeEngine *setup(const char *model, const char *csv) {
     }
     return e;
 }
-static void start(PeEngine *e, const char *name, double v) { TEST_ASSERT_TRUE_MESSAGE(pe_engine_param(e, name, v, NAN, NAN), name); }
+static void start(PeEngine *e, const char *name, f64 v) { TEST_ASSERT_TRUE_MESSAGE(pe_engine_param(e, name, v, NAN, NAN), name); }
 static PeEngine *line(void) {
     PeEngine *e = setup("y = a*x + b", LINE);
     start(e, "a", 1);
@@ -34,7 +35,7 @@ static void has(const char *json, const char *text) {
 }
 static void lacks(const char *json, const char *text) { TEST_ASSERT_NULL_MESSAGE(strstr(json, text), json); }
 /* The number after the nth "key": that follows section; NaN for null. */
-static double number(const char *json, const char *section, const char *key, int nth) {
+static f64 number(const char *json, const char *section, const char *key, int nth) {
     char find[80];
     snprintf(find, sizeof find, "\"%s\":", key);
     const char *s = strstr(json, section);
@@ -279,20 +280,20 @@ static void test_engine_fit_options(void) {
 
 static void test_engine_predicts_the_textbook_line(void) {
     PeEngine *e = line();
-    const double at[] = {1, 2, 3, 4, 5, 7.5}, y[] = {3.1, 4.9, 7.2, 8.8, 11.1};
+    const f64 at[] = {1, 2, 3, 4, 5, 7.5}, y[] = {3.1, 4.9, 7.2, 8.8, 11.1};
     for (int i = 0; i < 6; i++) {
         TEST_ASSERT_TRUE(pe_engine_point(e, NULL));
         TEST_ASSERT_TRUE(pe_engine_point_value(e, "x", at[i]));
     }
     TEST_ASSERT_TRUE(fit(e));
     const char *j = pe_engine_predict_json(e);
-    double ym = 0, sxy = 0, sse = 0;
+    f64 ym = 0, sxy = 0, sse = 0;
     for (int i = 0; i < 5; i++) ym += y[i] / 5;
     for (int i = 0; i < 5; i++) sxy += (at[i] - 3) * y[i];
-    const double a = sxy / 10, b = ym - 3 * a, t = 3.182446305284263; /* 97.5% point, 3 degrees of freedom */
+    const f64 a = sxy / 10, b = ym - 3 * a, t = 3.182446305284263; /* 97.5% point, 3 degrees of freedom */
     for (int i = 0; i < 5; i++) sse += (y[i] - a * at[i] - b) * (y[i] - a * at[i] - b);
     for (int i = 0; i < 6; i++) {
-        const double value = a * at[i] + b, lever = 0.2 + (at[i] - 3) * (at[i] - 3) / 10, s = sqrt(sse / 3);
+        const f64 value = a * at[i] + b, lever = 0.2 + (at[i] - 3) * (at[i] - 3) / 10, s = sqrt(sse / 3);
         const char *p = "\"predictions\":";
         TEST_ASSERT_DOUBLE_WITHIN(1e-9, value, number(j, p, "value", i));
         TEST_ASSERT_DOUBLE_WITHIN(1e-9, value - t * s * sqrt(lever), number(j, p, "confidence_lower", i));
@@ -322,7 +323,7 @@ static void test_engine_predicts_each_run(void) {
     PeView v;
     pe_session_view(pe_engine_session(e), &v);
     const PeProblem p = {v.model, v.tape, v.data};
-    double yhat[6], *work = malloc(pe_predict_work(&p) * sizeof *work);
+    f64 yhat[6], *work = malloc(pe_predict_work(&p) * sizeof *work);
     TEST_ASSERT_TRUE(pe_predict(&p, v.params, yhat, NULL, work, NULL));
     free(work);
     const char *s = strstr(j, "\"predictions\":");

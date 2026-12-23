@@ -1,5 +1,6 @@
 #include "core/stats.h"
 #include "core/linalg.h"
+#include "q_util.h"
 
 #include <float.h>
 #include <math.h>
@@ -12,13 +13,13 @@ enum { N = PE_MAX_PARAMS };
 /* ---- Student's t ------------------------------------------------------------ */
 
 /* Continued fraction for the incomplete beta function (modified Lentz). */
-static double beta_fraction(double a, double b, double x) {
-    const double tiny = 1e-300;
-    double c = 1, d = 1 - (a + b) * x / (a + 1);
+static f64 beta_fraction(f64 a, f64 b, f64 x) {
+    const f64 tiny = 1e-300;
+    f64 c = 1, d = 1 - (a + b) * x / (a + 1);
     d = 1 / (fabs(d) < tiny ? tiny : d);
-    double h = d;
+    f64 h = d;
     for (int m = 1; m < 100000; m++) {
-        double k = m * (b - m) * x / ((a + 2 * m - 1) * (a + 2 * m));
+        f64 k = m * (b - m) * x / ((a + 2 * m - 1) * (a + 2 * m));
         d = 1 + k * d;
         c = 1 + k / c;
         d = 1 / (fabs(d) < tiny ? tiny : d);
@@ -36,22 +37,22 @@ static double beta_fraction(double a, double b, double x) {
 }
 
 /* Probability above t, for t >= 0. */
-static double t_tail(double t, double df) {
-    const double a = df / 2, b = 0.5, x = df / (df + t * t), y = t * t / (df + t * t);
+static f64 t_tail(f64 t, f64 df) {
+    const f64 a = df / 2, b = 0.5, x = df / (df + t * t), y = t * t / (df + t * t);
     if (y == 0) return 0.5;
-    const double front = exp(lgamma(a + b) - lgamma(a) - lgamma(b) + a * log(x) + b * log(y));
+    const f64 front = exp(lgamma(a + b) - lgamma(a) - lgamma(b) + a * log(x) + b * log(y));
     if (x < (a + 1) / (a + b + 2)) return 0.5 * front * beta_fraction(a, b, x) / a;
     return 0.5 * (1 - front * beta_fraction(b, a, y) / b);
 }
 
-double pe_t_quantile(double p, double df) {
+f64 pe_t_quantile(f64 p, f64 df) {
     if (!(p > 0 && p < 1 && df > 0)) return NAN;
     if (p == 0.5) return 0;
-    const double tail = p < 0.5 ? p : 1 - p;
-    double lo = 0, hi = 1;
+    const f64 tail = p < 0.5 ? p : 1 - p;
+    f64 lo = 0, hi = 1;
     while (t_tail(hi, df) > tail && hi < 1e300) lo = hi, hi *= 2;
     for (int i = 0; i < 200 && hi - lo > 2 * DBL_EPSILON * hi; i++) {
-        const double mid = lo + (hi - lo) / 2;
+        const f64 mid = lo + (hi - lo) / 2;
         if (t_tail(mid, df) > tail) lo = mid;
         else hi = mid;
     }
@@ -85,7 +86,7 @@ static void join_names(const PeProblem *p, const bool *in, int n, char *out, siz
     }
 }
 
-static void explain_rank(const PeProblem *p, int n, int rank, const double *norm, const double *V, PeStats *out, PeDiags *w) {
+static void explain_rank(const PeProblem *p, int n, int rank, const f64 *norm, const f64 *V, PeStats *out, PeDiags *w) {
     bool idle[N] = {false}, mixed[N] = {false};
     int nidle = 0, nmixed = 0;
     for (int j = 0; j < n; j++) nidle += idle[j] = norm[j] == 0;
@@ -110,8 +111,7 @@ static void explain_rank(const PeProblem *p, int n, int rank, const double *norm
     }
 }
 
-bool pe_stats_build(const PeProblem *p, const double *x, const double *lo, const double *hi, double sse, double level,
-                    PeStats *out, PeDiags *w) {
+bool pe_stats_build(const PeProblem *p, const f64 *x, const f64 *lo, const f64 *hi, f64 sse, f64 level, PeStats *out, PeDiags *w) {
     memset(out, 0, sizeof *out);
     const int n = pe_problem_nfree(p), m = p->s->nobs;
     out->nfree = n;
@@ -121,13 +121,13 @@ bool pe_stats_build(const PeProblem *p, const double *x, const double *lo, const
         pe_diag_add(w, 0, 0, 0, "There are no parameters to report on.");
         return false;
     }
-    double norm[N], s[N], V[N * N];
-    double *jac = malloc(((size_t)m * (size_t)(n + 1) + pe_predict_work(p)) * sizeof *jac);
+    f64 norm[N], s[N], V[N * N];
+    f64 *jac = malloc(((size_t)m * (size_t)(n + 1) + pe_predict_work(p)) * sizeof *jac);
     if (!jac) {
         pe_diag_add(w, 0, 0, 0, "There is not enough memory to work out intervals.");
         return false;
     }
-    double *yhat = jac + (size_t)m * (size_t)n, *work = yhat + m;
+    f64 *yhat = jac + (size_t)m * (size_t)n, *work = yhat + m;
     const bool ok = pe_predict(p, x, yhat, jac, work, NULL);
     if (ok) out->rank = pe_scaled_svd(p, x, jac, norm, s, V);
     free(jac);
@@ -158,7 +158,7 @@ bool pe_stats_build(const PeProblem *p, const double *x, const double *lo, const
         return true;
     }
 
-    double *block = malloc((size_t)(3 * n + 2 * n * n) * sizeof *block);
+    f64 *block = malloc((size_t)(3 * n + 2 * n * n) * sizeof *block);
     if (!block) {
         pe_diag_add(w, 0, 0, 0, "There is not enough memory to work out intervals.");
         return false;
@@ -170,22 +170,22 @@ bool pe_stats_build(const PeProblem *p, const double *x, const double *lo, const
     out->corr = out->cov + n * n;
     for (int i = 0; i < n; i++)
         for (int j = 0; j < n; j++) {
-            double sum = 0;
+            f64 sum = 0;
             for (int k = 0; k < n; k++) sum += V[i * n + k] / s[k] * (V[j * n + k] / s[k]);
             out->cov[i * n + j] = out->s2 * (sum / norm[i] / norm[j]);
             out->corr[i * n + j] = sum; /* scaled below */
         }
-    double root[N];
+    f64 root[N];
     for (int i = 0; i < n; i++) root[i] = sqrt(out->corr[i * n + i]);
-    const double t = pe_t_quantile(0.5 + level / 2, out->df);
+    const f64 t = pe_t_quantile(0.5 + level / 2, out->df);
     int a = 0, b = 0;
-    double most = -1;
+    f64 most = -1;
     for (int i = 0; i < n; i++) {
         out->se[i] = sqrt(out->s2) * root[i] / norm[i];
         out->lo[i] = x[i] - t * out->se[i];
         out->hi[i] = x[i] + t * out->se[i];
         for (int j = 0; j < n; j++) {
-            double *c = &out->corr[i * n + j];
+            f64 *c = &out->corr[i * n + j];
             *c = i == j ? 1 : *c / (root[i] * root[j]);
             if (j > i && fabs(*c) > most) most = fabs(*c), a = i, b = j;
         }
@@ -203,17 +203,17 @@ bool pe_stats_build(const PeProblem *p, const double *x, const double *lo, const
 
 /* ---- curves ----------------------------------------------------------------- */
 
-bool pe_band(const PeProblem *p, const double *free_values, const PeStats *s, double level, const PeBandRequest *r, double *x,
-             double *y, double *ci, double *pi, double *sens) {
+bool pe_band(const PeProblem *p, const f64 *free_values, const PeStats *s, f64 level, const PeBandRequest *r, f64 *x,
+             f64 *y, f64 *ci, f64 *pi, f64 *sens) {
     const PeModel *m = p->m;
     if (r->eq < 0 || r->eq >= m->neq || r->n < 1 || r->run < 0 || r->run >= p->s->nrun || r->input < -1 ||
         r->input >= m->ninput)
         return false;
     const int n = pe_problem_nfree(p);
     if (n > N) return false;
-    double *in = malloc(pe_predict_work(p) * sizeof *in);
+    f64 *in = malloc(pe_predict_work(p) * sizeof *in);
     if (!in) return false;
-    double *out = in + p->t->nin, *reg = out + p->t->nout;
+    f64 *out = in + p->t->nin, *reg = out + p->t->nout;
     int index[N] = {0};
     for (int k = 0; k < m->nparam; k++) {
         index[k] = pe_problem_free_index(p, k, r->run);
@@ -222,17 +222,17 @@ bool pe_band(const PeProblem *p, const double *free_values, const PeStats *s, do
     memcpy(in, r->held, (size_t)m->ninput * sizeof *in);
     const bool bands = (ci || pi) && s && s->intervals_ok;
     const bool measured = m->sym[m->eq_sym[r->eq]].is_output;
-    const double t = bands ? pe_t_quantile(0.5 + level / 2, s->df) : NAN;
-    const double *row = out + r->eq * (1 + m->nparam);
+    const f64 t = bands ? pe_t_quantile(0.5 + level / 2, s->df) : NAN;
+    const f64 *row = out + r->eq * (1 + m->nparam);
     if (sens) memset(sens, 0, (size_t)r->n * (size_t)n * sizeof *sens);
 
     for (int i = 0; i < r->n; i++) {
-        const double at = r->n == 1 ? r->from : r->from + (r->to - r->from) * i / (r->n - 1);
+        const f64 at = r->n == 1 ? r->from : r->from + (r->to - r->from) * i / (r->n - 1);
         if (x) x[i] = at;
         if (r->input >= 0) in[r->input] = at;
         pe_tape_eval(p->t, in, out, reg);
         if (y) y[i] = isfinite(row[0]) ? row[0] : NAN;
-        double var = bands && isfinite(row[0]) ? 0 : NAN;
+        f64 var = bands && isfinite(row[0]) ? 0 : NAN;
         for (int a = 0; a < m->nparam; a++) {
             if (sens) sens[i * n + index[a]] = isfinite(row[1 + a]) ? row[1 + a] * free_values[index[a]] : NAN;
             for (int b = 0; b < m->nparam && bands; b++) var += row[1 + a] * row[1 + b] * s->cov[index[a] * n + index[b]];

@@ -1,5 +1,6 @@
 #include "core/highlight.h"
 #include "core/rng.h"
+#include "q_util.h"
 #include "suites.h"
 #include "unity.h"
 #include <string.h>
@@ -56,7 +57,7 @@ static void test_highlight_without_model(void) {
 }
 
 static void test_highlight_survives_anything(void) {
-    uint64_t seed = 11;
+    u64 seed = 11;
     static const char pieces[] = "ab_1.9e+-*/^() #\n\r\t\xC3\xA9\xFF\x80=,<>";
     char src[80];
     for (int k = 0; k < 20000; k++) {
@@ -66,7 +67,7 @@ static void test_highlight_survives_anything(void) {
         int end = 0;
         for (int i = 0; i < count; i++) {
             TEST_ASSERT_TRUE(spans[i].start >= end && spans[i].len > 0 && spans[i].start + spans[i].len <= n);
-            TEST_ASSERT_TRUE((unsigned)spans[i].style < PE_HL_COUNT);
+            TEST_ASSERT_TRUE((u32)spans[i].style < PE_HL_COUNT);
             end = spans[i].start + spans[i].len;
             TEST_ASSERT_NULL(memchr(src + spans[i].start, '\n', (size_t)spans[i].len));
         }

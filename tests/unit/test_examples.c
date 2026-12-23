@@ -1,5 +1,6 @@
 #include "examples.h"
 #include "helpers.h"
+#include "q_util.h"
 #include "session.h"
 #include "suites.h"
 #include "unity.h"
@@ -9,10 +10,10 @@
 #include <string.h>
 
 /* Column of an example's params.csv for one parameter. */
-static double param_value(const PeExample *e, const char *name, const char *column) {
+static f64 param_value(const PeExample *e, const char *name, const char *column) {
     PeTable t = {0};
     import_one(&t, (const char *)e->params);
-    double v = NAN;
+    f64 v = NAN;
     for (int r = 0; r < t.nrow; r++)
         if (!strcmp(pe_table_text(&t, r, 0), name)) v = pe_table_cell(&t, r, pe_table_column(&t, column))->num;
     pe_table_free(&t);
@@ -54,14 +55,14 @@ static void test_examples_recover_truth_without_noise(void) {
         Case c;
         case_open(&c, (const char *)e->model, (const char *)e->data);
         const int n = pe_problem_nfree(&c.p);
-        double truth[64], start[64];
+        f64 truth[64], start[64];
         for (int k = 0; k < n; k++) {
             int run;
             const char *name = c.model.sym[c.model.param_sym[pe_problem_slot(&c.p, k, &run)]].name;
             truth[k] = param_value(e, name, "true") + (run > 0 ? 0.2 * run : 0);
             start[k] = param_value(e, name, "start");
         }
-        double *work = malloc(pe_predict_work(&c.p) * sizeof *work);
+        f64 *work = malloc(pe_predict_work(&c.p) * sizeof *work);
         TEST_ASSERT_TRUE(pe_predict(&c.p, truth, c.data.obs_y, NULL, work, NULL));
         free(work);
         PeDiags d;

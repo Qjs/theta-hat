@@ -1,5 +1,6 @@
 #include "plot/image.h"
 #include "plot/raster.h"
+#include "q_util.h"
 #include "ui/theme.h"
 
 #include <stdlib.h>
@@ -57,11 +58,10 @@ static void frame(const PeView *v, const PeChart *c, const char *caption, bool w
     serve_textures(false);
 }
 
-unsigned char *pe_image_chart(const PeView *v, const PeChart *c, const char *caption, bool warn, int width, int height, bool dark,
-                              PeDiags *d) {
+u8 *pe_image_chart(const PeView *v, const PeChart *c, const char *caption, bool warn, int width, int height, bool dark, PeDiags *d) {
     if (!drawable(v, c, width, height, d)) return NULL;
     pe_chart_forget();
-    unsigned char *px = NULL;
+    u8 *px = NULL;
     if (!pe_chart_prepare(v, c).ok) {
         pe_diag_add(d, 0, 0, 0, "This chart could not be worked out.");
     } else if (!(px = calloc((size_t)width * (size_t)height, 4))) {
@@ -76,10 +76,10 @@ unsigned char *pe_image_chart(const PeView *v, const PeChart *c, const char *cap
         ImGuiIO *io = igGetIO_Nil();
         io->IniFilename = io->LogFilename = NULL;
         io->BackendFlags |= ImGuiBackendFlags_RendererHasTextures | ImGuiBackendFlags_RendererHasVtxOffset;
-        io->DisplaySize = (ImVec2_c){(float)width, (float)height};
+        io->DisplaySize = (ImVec2_c){(f32)width, (f32)height};
         io->DeltaTime = 1.0f / 60;
-        float scale = (float)width / 800 < (float)height / 500 ? (float)width / 800 : (float)height / 500;
-        ui_theme_init(scale < 1 ? 1 : scale);
+        f32 scale = MIN((f32)width / 800, (f32)height / 500);
+        ui_theme_init(MAX(scale, 1));
         ui_theme_set(dark);
         for (int i = 0; i < FRAMES; i++) frame(v, c, caption, warn, io->DisplaySize);
         for (int i = 3; i < width * height * 4; i += 4) px[i] = 255;

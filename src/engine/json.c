@@ -1,4 +1,5 @@
 #include "engine/json.h"
+#include "q_util.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -26,14 +27,14 @@ static void quoted(PeJson *j, const char *s) {
     put(j, "\"", 1);
     while (*s) {
         size_t plain = 0;
-        while ((unsigned char)s[plain] >= 0x20 && s[plain] != '"' && s[plain] != '\\') plain++;
+        while ((u8)s[plain] >= 0x20 && s[plain] != '"' && s[plain] != '\\') plain++;
         put(j, s, plain);
         s += plain;
         if (!*s) break;
         char escape[8];
         if (*s == '\n') strcpy(escape, "\\n");
         else if (*s == '"' || *s == '\\') snprintf(escape, sizeof escape, "\\%c", *s);
-        else snprintf(escape, sizeof escape, "\\u%04x", (unsigned)(unsigned char)*s);
+        else snprintf(escape, sizeof escape, "\\u%04x", (u32)(u8)*s);
         put(j, escape, strlen(escape));
         s++;
     }
@@ -75,15 +76,15 @@ void pe_json_str(PeJson *j, const char *key, const char *value) {
     quoted(j, value);
 }
 
-void pe_json_num(PeJson *j, const char *key, double value) {
+void pe_json_num(PeJson *j, const char *key, f64 value) {
     char text[40] = "null";
     if (isfinite(value)) snprintf(text, sizeof text, "%.17g", value);
     plain(j, key, text);
 }
 
-void pe_json_int(PeJson *j, const char *key, long value) {
+void pe_json_int(PeJson *j, const char *key, int value) {
     char text[24];
-    snprintf(text, sizeof text, "%ld", value);
+    snprintf(text, sizeof text, "%d", value);
     plain(j, key, text);
 }
 

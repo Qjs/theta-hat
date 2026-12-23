@@ -1,5 +1,4 @@
-#ifndef PE_IMPORT_H
-#define PE_IMPORT_H
+#pragma once
 
 #include "session.h"
 
@@ -31,5 +30,3 @@ void pe_import_add(PeImport *im, const char *name, const void *bytes, size_t len
 void pe_import_check(PeImport *im, const PeTable *current);
 bool pe_import_commit(PeImport *im, PeSession *s); /* false adds to problems and changes nothing */
 void pe_import_clear(PeImport *im);
-
-#endif

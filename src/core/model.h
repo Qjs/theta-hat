@@ -1,7 +1,7 @@
-#ifndef PE_MODEL_H
-#define PE_MODEL_H
+#pragma once
 
 #include "core/lang.h"
+#include "q_util.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -17,7 +17,7 @@ typedef struct {
     int column;     /* matching data column, or -1 */
     int slot;       /* input index, parameter index, or equation index in dependency order; -1 for fixed */
     int node;       /* equations: expression */
-    double fixed;
+    f64 fixed;
     bool is_output; /* an equation compared with a measured column */
     int line, col;  /* where it is defined or first used */
 } PeSymbol;
@@ -45,5 +45,4 @@ static inline const char *pe_input_name(const PeModel *m, int k) { return m->sym
 
 #ifdef __cplusplus
 }
-#endif
 #endif

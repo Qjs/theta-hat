@@ -2,6 +2,7 @@
 #include "core/rng.h"
 #include "core/stats.h"
 #include "helpers.h"
+#include "q_util.h"
 #include "unity.h"
 #include <math.h>
 #include <stdio.h>
@@ -13,21 +14,21 @@ static bool decay;
 void setUp(void) {}
 void tearDown(void) {}
 
-static double truth(double x) { return decay ? 10 * exp(-0.3 * x) + 1 : 2 * x + 1; }
-static double normal(uint64_t *seed) {
-    const double u = 1 - pe_random_unit(seed), v = pe_random_unit(seed);
+static f64 truth(f64 x) { return decay ? 10 * exp(-0.3 * x) + 1 : 2 * x + 1; }
+static f64 normal(u64 *seed) {
+    const f64 u = 1 - pe_random_unit(seed), v = pe_random_unit(seed);
     return sqrt(-2 * log(u)) * cos(2 * 3.14159265358979323846 * v);
 }
 
 static void test_coverage(void) {
-    const double noise = 0.5, probe = 4.3, want[3] = {decay ? 10 : 2, 1, 0.3};
+    const f64 noise = 0.5, probe = 4.3, want[3] = {decay ? 10 : 2, 1, 0.3};
     const char *names[3] = {"a", "b", "k"};
     const int np = decay ? 3 : 2;
     char csv[4000] = "x,y\n";
     for (int i = 0; i < POINTS; i++) sprintf(csv + strlen(csv), "%.17g,1\n", i * 10.0 / (POINTS - 1));
     Case c;
     case_open(&c, decay ? "y = a*exp(-k*x) + b" : "y = a*x + b", csv);
-    uint64_t seed = 20261223;
+    u64 seed = 20261223;
     int in_param[3] = {0}, in_curve = 0, in_new = 0;
     for (int s = 0; s < SETS; s++) {
         for (int i = 0; i < c.data.nobs; i++) c.data.obs_y[i] = truth(c.data.in[c.data.obs_row[i]]) + noise * normal(&seed);
@@ -43,7 +44,7 @@ static void test_coverage(void) {
             const int j = case_index(&c, names[k], 0);
             in_param[k] += q.lo[j] <= want[k] && want[k] <= q.hi[j];
         }
-        double held[1] = {0}, y, ci, pi;
+        f64 held[1] = {0}, y, ci, pi;
         const PeBandRequest r = {0, 0, 0, held, probe, probe, 1};
         TEST_ASSERT_TRUE(pe_band(&c.p, pe_fit_params(f), &q, 0.95, &r, NULL, &y, &ci, &pi, NULL));
         in_curve += fabs(truth(probe) - y) <= ci;
@@ -52,7 +53,7 @@ static void test_coverage(void) {
         pe_fit_free(f);
     }
     case_close(&c);
-    const double n = SETS;
+    const f64 n = SETS;
     for (int k = 0; k < np; k++) printf("%s: parameter %s %.4f\n", decay ? "decay" : "line", names[k], in_param[k] / n);
     printf("%s: curve %.4f, new measurement %.4f\n", decay ? "decay" : "line", in_curve / n, in_new / n);
     for (int k = 0; k < np; k++) TEST_ASSERT_DOUBLE_WITHIN(0.008, 0.95, in_param[k] / n);

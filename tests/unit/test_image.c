@@ -1,4 +1,5 @@
 #include "plot/image.h"
+#include "q_util.h"
 #include "suites.h"
 #include "unity.h"
 #include <math.h>
@@ -8,16 +9,16 @@
 
 enum { W = 800, H = 500 };
 
-static unsigned char *image(const PeView *v, PeChart c, bool dark) {
+static u8 *image(const PeView *v, PeChart c, bool dark) {
     PeDiags d;
     pe_diag_clear(&d);
-    unsigned char *px = pe_image_chart(v, &c, "A caption", false, W, H, dark, &d);
+    u8 *px = pe_image_chart(v, &c, "A caption", false, W, H, dark, &d);
     TEST_ASSERT_NOT_NULL_MESSAGE(px, d.n ? d.items[0].msg : "no message");
     TEST_ASSERT_EQUAL_INT(0, d.total);
     return px;
 }
-static bool is_series(const unsigned char *p) { return p[0] == 0x25 && p[1] == 0x7D && p[2] == 0xE0; } /* the first, light */
-static int count_series(const unsigned char *px) {
+static bool is_series(const u8 *p) { return p[0] == 0x25 && p[1] == 0x7D && p[2] == 0xE0; } /* the first, light */
+static int count_series(const u8 *px) {
     int n = 0;
     for (int i = 0; i < W * H; i++) n += is_series(px + 4 * i);
     return n;
@@ -33,7 +34,7 @@ static void test_image_of_every_example_and_kind(void) {
         int eq = 0;
         while (!pe_equation_measured(v.model, eq)) eq++;
         for (int kind = PE_CHART_FIT; kind <= PE_CHART_SENSITIVITY; kind++) {
-            unsigned char *px = image(&v, (PeChart){(PeChartKind)kind, eq, 0, 0, true, true}, false);
+            u8 *px = image(&v, (PeChart){(PeChartKind)kind, eq, 0, 0, true, true}, false);
             TEST_ASSERT_GREATER_THAN_INT_MESSAGE(100, count_series(px), pe_example_title(i));
             for (int k = 0; k < W * H; k++) TEST_ASSERT_EQUAL_INT(255, px[4 * k + 3]);
             free(px);
@@ -55,8 +56,8 @@ static void test_image_puts_points_where_they_belong(void) {
     pe_raw_free(&raw);
     PeView v;
     pe_session_view(s, &v);
-    unsigned char *px = image(&v, (PeChart){.kind = PE_CHART_FIT}, false);
-    double cx[8] = {0}, cy[8] = {0};
+    u8 *px = image(&v, (PeChart){.kind = PE_CHART_FIT}, false);
+    f64 cx[8] = {0}, cy[8] = {0};
     int count[8] = {0}, n = 0, empty = 9;
     for (int x = 0; x < W; x++) {
         int here = 0;
@@ -111,12 +112,12 @@ static void test_image_shows_the_curve_among_many_points(void) {
     TEST_ASSERT_TRUE(pe_session_fit(s, NULL));
     PeView v;
     while (pe_session_view(s, &v), v.fit_status == PE_FIT_RUNNING) pe_session_tick(s, 100);
-    unsigned char *px = image(&v, (PeChart){.kind = PE_CHART_FIT, .ci = true, .pi = true}, false);
+    u8 *px = image(&v, (PeChart){.kind = PE_CHART_FIT, .ci = true, .pi = true}, false);
     int thin = 0, tinted = 0;
     for (int x = 0; x < W; x++) {
         int full = 0, top = H, bottom = 0;
         for (int y = 0; y < H; y++) {
-            const unsigned char *p = px + (y * W + x) * 4;
+            const u8 *p = px + (y * W + x) * 4;
             if (is_series(p)) {
                 full++;
                 if (y < top) top = y;
@@ -140,7 +141,7 @@ static void test_image_repeats_and_changes(void) {
     pe_session_view(s, &v);
     pe_session_view(other, &w);
     const PeChart c = {.kind = PE_CHART_FIT, .eq = v.model->neq - 1};
-    unsigned char *a = image(&v, c, false), *b = image(&w, (PeChart){.eq = w.model->neq - 1}, false), *again = image(&v, c, false),
+    u8 *a = image(&v, c, false), *b = image(&w, (PeChart){.eq = w.model->neq - 1}, false), *again = image(&v, c, false),
                   *dark = image(&v, c, true);
     TEST_ASSERT_EQUAL_MEMORY(a, again, W * H * 4); /* another session in between leaves nothing behind */
     TEST_ASSERT_TRUE(memcmp(a, b, W * H * 4) != 0);

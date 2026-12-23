@@ -1,4 +1,5 @@
 #include "core/number.h"
+#include "q_util.h"
 
 #include <locale.h>
 #include <math.h>
@@ -26,7 +27,7 @@ size_t pe_number_length(const char *s, size_t len, char decimal) {
     return i;
 }
 
-bool pe_parse_number(const char *s, size_t len, bool decimal_comma, double *out) {
+bool pe_parse_number(const char *s, size_t len, bool decimal_comma, f64 *out) {
     while (len && (*s == ' ' || *s == '\t')) s++, len--;
     while (len && (s[len - 1] == ' ' || s[len - 1] == '\t')) len--;
     const char decimal = decimal_comma ? ',' : '.';
@@ -49,7 +50,7 @@ bool pe_parse_number(const char *s, size_t len, bool decimal_comma, double *out)
     }
     text[k] = 0;
     char *end;
-    double v = strtod(text, &end);
+    f64 v = strtod(text, &end);
     if (*end || !isfinite(v)) return false;
     if (v == 0) /* too small to store? Zero itself has no other digit before its exponent */
         for (size_t i = 0; i < len && s[i] != 'e' && s[i] != 'E'; i++)

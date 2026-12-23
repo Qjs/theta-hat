@@ -1,8 +1,8 @@
-#ifndef PE_SYM_H
-#define PE_SYM_H
+#pragma once
 
 #include "core/model.h"
 #include "core/tape.h"
+#include "q_util.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -21,9 +21,8 @@ void pe_sym_free_text(char **text, int n);
  * or when simplifying gave a value where the user's expression has none. An equation undefined in
  * both is left for prediction to report. bad_node is the operation that has no value, or -1 when
  * the values differ. */
-bool pe_sym_crosscheck(const PeModel *m, const PeTape *t, const double *in, int *bad_eq, int *bad_node);
+bool pe_sym_crosscheck(const PeModel *m, const PeTape *t, const f64 *in, int *bad_eq, int *bad_node);
 
 #ifdef __cplusplus
 }
-#endif
 #endif

@@ -1,9 +1,8 @@
-#ifndef PE_PLATFORM_FILES_H
-#define PE_PLATFORM_FILES_H
+#pragma once
+
+#include "q_util.h"
 
 #include <SDL3/SDL.h>
-#include <stdbool.h>
-#include <stddef.h>
 
 /* Files and the clipboard, in the browser and on the desktop. Nothing is ever uploaded. */
 void pe_files_init(SDL_Window *window); /* after the UI context exists */
@@ -16,5 +15,3 @@ bool pe_files_event(const SDL_Event *e); /* true when the event was about files 
 void pe_app_file(const char *name, const void *bytes, size_t len);
 void pe_app_files_done(void); /* the last of a group has arrived */
 void pe_app_pasted_text(const char *utf8); /* pasted while no text field was active */
-
-#endif

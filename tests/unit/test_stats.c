@@ -1,5 +1,6 @@
 #include "core/stats.h"
 #include "helpers.h"
+#include "q_util.h"
 #include "suites.h"
 #include "unity.h"
 #include <math.h>
@@ -15,26 +16,26 @@ static void test_t_quantiles(void) {
     TEST_ASSERT_DOUBLE_WITHIN(1e-8, -2.0422724563, pe_t_quantile(0.025, 30));
     /* Closed forms: df 1 is tan, df 2 is algebraic; far tails and large df */
     NEAR(1e-9, tan(3.14159265358979323846 * 0.4995), pe_t_quantile(0.9995, 1));
-    const double p = 0.999;
+    const f64 p = 0.999;
     NEAR(1e-9, (2 * p - 1) / sqrt(2 * p * (1 - p)), pe_t_quantile(p, 2));
     TEST_ASSERT_DOUBLE_WITHIN(1e-6, 1.9599639845, pe_t_quantile(0.975, 1e8));
     TEST_ASSERT_TRUE(pe_t_quantile(0.5, 5) == 0);
     TEST_ASSERT_TRUE(isnan(pe_t_quantile(1, 5)) && isnan(pe_t_quantile(0.9, 0)));
 }
 
-static void line_against_textbook(const double *w) {
-    const double x[6] = {0, 1, 2, 4, 7, 9}, y[6] = {1.1, 2.9, 5.2, 8.7, 15.4, 18.8};
+static void line_against_textbook(const f64 *w) {
+    const f64 x[6] = {0, 1, 2, 4, 7, 9}, y[6] = {1.1, 2.9, 5.2, 8.7, 15.4, 18.8};
     char csv[400] = "x,y,w\n";
-    double W = 0, mx = 0, my = 0, sxx = 0, sxy = 0, sse = 0;
+    f64 W = 0, mx = 0, my = 0, sxx = 0, sxy = 0, sse = 0;
     for (int i = 0; i < 6; i++) {
         sprintf(csv + strlen(csv), "%g,%g,%g\n", x[i], y[i], w[i]);
         W += w[i], mx += w[i] * x[i], my += w[i] * y[i];
     }
     mx /= W, my /= W;
     for (int i = 0; i < 6; i++) sxx += w[i] * (x[i] - mx) * (x[i] - mx), sxy += w[i] * (x[i] - mx) * (y[i] - my);
-    const double slope = sxy / sxx, icpt = my - slope * mx;
+    const f64 slope = sxy / sxx, icpt = my - slope * mx;
     for (int i = 0; i < 6; i++) sse += w[i] * pow(y[i] - icpt - slope * x[i], 2);
-    const double s = sqrt(sse / 4), t = 2.7764451052; /* 0.975 quantile, 4 degrees of freedom */
+    const f64 s = sqrt(sse / 4), t = 2.7764451052; /* 0.975 quantile, 4 degrees of freedom */
 
     Case c;
     PeFitStatus st;
@@ -48,7 +49,7 @@ static void line_against_textbook(const double *w) {
     TEST_ASSERT_EQUAL_INT(0, d.total);
     TEST_ASSERT_EQUAL_DOUBLE(4, q.df);
     const int a = case_index(&c, "a", 0), b = case_index(&c, "b", 0);
-    const double se_a = s / sqrt(sxx), se_b = s * sqrt(1 / W + mx * mx / sxx);
+    const f64 se_a = s / sqrt(sxx), se_b = s * sqrt(1 / W + mx * mx / sxx);
     NEAR(1e-10, se_a, q.se[a]);
     NEAR(1e-10, se_b, q.se[b]);
     NEAR(1e-10, -mx * s * s / sxx, q.cov[a * 2 + b]);
@@ -56,12 +57,12 @@ static void line_against_textbook(const double *w) {
     NEAR(1e-9, slope + t * se_a, q.hi[a]);
     NEAR(1e-9, slope - t * se_a, q.lo[a]);
 
-    double held[1] = {0}, gx[5], gy[5], ci[5], pi[5], sens[10];
+    f64 held[1] = {0}, gx[5], gy[5], ci[5], pi[5], sens[10];
     const PeBandRequest r = {0, 0, 0, held, -2, 10, 5};
     TEST_ASSERT_TRUE(pe_band(&c.p, pe_fit_params(f), &q, 0.95, &r, gx, gy, ci, pi, sens));
-    const double tq = pe_t_quantile(0.975, 4);
+    const f64 tq = pe_t_quantile(0.975, 4);
     for (int i = 0; i < 5; i++) {
-        const double at = -2 + 3 * i, h = 1 / W + (at - mx) * (at - mx) / sxx;
+        const f64 at = -2 + 3 * i, h = 1 / W + (at - mx) * (at - mx) / sxx;
         TEST_ASSERT_DOUBLE_WITHIN(1e-12, at, gx[i]);
         TEST_ASSERT_DOUBLE_WITHIN(1e-10, icpt + slope * at, gy[i]);
         NEAR(1e-10, tq * s * sqrt(h), ci[i]);
@@ -74,8 +75,8 @@ static void line_against_textbook(const double *w) {
 }
 
 static void test_stats_line(void) {
-    line_against_textbook((const double[]){1, 1, 1, 1, 1, 1});
-    line_against_textbook((const double[]){1, 4, 0.5, 2, 1, 3});
+    line_against_textbook((const f64[]){1, 1, 1, 1, 1, 1});
+    line_against_textbook((const f64[]){1, 4, 0.5, 2, 1, 3});
 }
 
 static void test_stats_nist(void) {
@@ -103,7 +104,7 @@ static void test_stats_nist(void) {
 }
 
 /* Statistics at given parameters, in slot order by name: a, b, c, ... */
-static void at(const char *model, const char *csv, const double *free, const double *lo, const double *hi, PeStats *q,
+static void at(const char *model, const char *csv, const f64 *free, const f64 *lo, const f64 *hi, PeStats *q,
                PeDiags *d) {
     Case c;
     case_open(&c, model, csv);
@@ -116,7 +117,7 @@ static void test_stats_name_the_unidentifiable(void) {
     PeStats q;
     PeDiags d;
     const char *csv = "x,y\n1,2\n2,4.1\n3,5.9\n4,8.2\n5,9.9\n";
-    at("y = a*b*x + c", csv, (const double[]){1, 2, 0.5}, NULL, NULL, &q, &d);
+    at("y = a*b*x + c", csv, (const f64[]){1, 2, 0.5}, NULL, NULL, &q, &d);
     TEST_ASSERT_FALSE(q.intervals_ok);
     TEST_ASSERT_EQUAL_INT(2, q.rank);
     TEST_ASSERT_EQUAL_DOUBLE(3, q.df);
@@ -127,7 +128,7 @@ static void test_stats_name_the_unidentifiable(void) {
     TEST_ASSERT_NOT_NULL_MESSAGE(strstr(q.why_not, "a and b"), q.why_not);
     pe_stats_free(&q);
 
-    at("y = a*exp(-b*x) + c", csv, (const double[]){0, 1, 5}, NULL, NULL, &q, &d);
+    at("y = a*exp(-b*x) + c", csv, (const f64[]){0, 1, 5}, NULL, NULL, &q, &d);
     TEST_ASSERT_FALSE(q.intervals_ok);
     TEST_ASSERT_EQUAL_INT(1, d.total);
     TEST_ASSERT_NOT_NULL_MESSAGE(strstr(d.items[0].msg, "b has no effect"), d.items[0].msg);
@@ -137,24 +138,24 @@ static void test_stats_name_the_unidentifiable(void) {
 static void test_stats_no_interval_cases(void) {
     PeStats q;
     PeDiags d;
-    at("y = a*x + b", "x,y\n1,2\n2,4\n3,5\n", (const double[]){1.5, 1}, (const double[]){0, -INFINITY},
-       (const double[]){1.5, INFINITY}, &q, &d);
+    at("y = a*x + b", "x,y\n1,2\n2,4\n3,5\n", (const f64[]){1.5, 1}, (const f64[]){0, -INFINITY},
+       (const f64[]){1.5, INFINITY}, &q, &d);
     TEST_ASSERT_FALSE(q.intervals_ok);
     TEST_ASSERT_EQUAL_STRING("a is at its upper bound, so its uncertainty cannot be estimated this way.", q.why_not);
     pe_stats_free(&q);
-    at("y = a*x + b", "x,y\n1,2\n2,4\n", (const double[]){2, 0}, NULL, NULL, &q, &d);
+    at("y = a*x + b", "x,y\n1,2\n2,4\n", (const f64[]){2, 0}, NULL, NULL, &q, &d);
     TEST_ASSERT_FALSE(q.intervals_ok);
     TEST_ASSERT_TRUE(isnan(q.s2));
     TEST_ASSERT_NOT_NULL_MESSAGE(strstr(q.why_not, "as many parameters as measurements"), q.why_not);
 
     Case c;
     case_open(&c, "y = a*x + b", "x,y\n1,2\n2,4\n");
-    double held[1] = {0}, y[3], ci[3], pi[3];
+    f64 held[1] = {0}, y[3], ci[3], pi[3];
     const PeBandRequest r = {0, 0, 0, held, 0, 2, 3};
-    TEST_ASSERT_TRUE(pe_band(&c.p, (const double[]){2, 0}, &q, 0.95, &r, NULL, y, ci, pi, NULL));
+    TEST_ASSERT_TRUE(pe_band(&c.p, (const f64[]){2, 0}, &q, 0.95, &r, NULL, y, ci, pi, NULL));
     TEST_ASSERT_DOUBLE_WITHIN(1e-12, 4, y[2]);
     TEST_ASSERT_TRUE(isnan(ci[0]) && isnan(pi[2]));
-    TEST_ASSERT_FALSE(pe_band(&c.p, (const double[]){2, 0}, &q, 0.95, &(PeBandRequest){1, 0, 0, held, 0, 2, 3}, NULL, y, NULL,
+    TEST_ASSERT_FALSE(pe_band(&c.p, (const f64[]){2, 0}, &q, 0.95, &(PeBandRequest){1, 0, 0, held, 0, 2, 3}, NULL, y, NULL,
                               NULL, NULL));
     pe_stats_free(&q);
     case_close(&c);
@@ -163,7 +164,7 @@ static void test_stats_no_interval_cases(void) {
 static void test_stats_warns_when_nearly_unidentifiable(void) {
     PeStats q;
     PeDiags d;
-    at("y = a*x + b*(x + 0.00000001*x^2) + c", "x,y\n1,2\n2,4.1\n3,5.9\n4,8.2\n5,9.9\n", (const double[]){1, 1, 0}, NULL, NULL,
+    at("y = a*x + b*(x + 0.00000001*x^2) + c", "x,y\n1,2\n2,4.1\n3,5.9\n4,8.2\n5,9.9\n", (const f64[]){1, 1, 0}, NULL, NULL,
        &q, &d);
     TEST_ASSERT_TRUE_MESSAGE(q.intervals_ok, q.why_not);
     TEST_ASSERT_GREATER_THAN_DOUBLE(1e6, q.cond);
@@ -176,7 +177,7 @@ static void test_stats_sensitivities(void) {
     Case c;
     case_open(&c, "y = A*exp(-k*x*g)\ng = 1 + m*u\nper_run A", "run,x,u,y\nr1,0,1,2\nr1,1,1,1\nr2,0,2,3\nr2,2,2,1\nr2,3,2,1\n");
     const int n = pe_problem_nfree(&c.p), A2 = case_index(&c, "A", 1), y_eq = pe_model_find(&c.model, "y")->slot;
-    double p[4], held[2], y[4], sens[16], up[4], down[4], pi[4];
+    f64 p[4], held[2], y[4], sens[16], up[4], down[4], pi[4];
     TEST_ASSERT_EQUAL_INT(4, n);
     p[case_index(&c, "A", 0)] = 2, p[A2] = 3, p[case_index(&c, "k", 0)] = 0.4, p[case_index(&c, "m", 0)] = 0.3;
     const int x_in = pe_model_find(&c.model, "x")->slot, u_in = pe_model_find(&c.model, "u")->slot;
@@ -184,7 +185,7 @@ static void test_stats_sensitivities(void) {
     const PeBandRequest r = {y_eq, x_in, 1, held, 0.5, 3, 4};
     TEST_ASSERT_TRUE(pe_band(&c.p, p, NULL, 0.95, &r, NULL, y, NULL, NULL, sens));
     for (int j = 0; j < n; j++) {
-        const double keep = p[j], h = 1e-5 * keep;
+        const f64 keep = p[j], h = 1e-5 * keep;
         p[j] = keep + h;
         pe_band(&c.p, p, NULL, 0.95, &r, NULL, up, NULL, NULL, NULL);
         p[j] = keep - h;
@@ -200,7 +201,7 @@ static void test_stats_sensitivities(void) {
     pe_diag_clear(&d);
     TEST_ASSERT_TRUE(pe_stats_build(&c.p, p, NULL, NULL, 0.1, 0.95, &q, &d));
     TEST_ASSERT_TRUE_MESSAGE(q.intervals_ok, q.why_not);
-    const PeBandRequest g = {pe_model_find(&c.model, "g")->slot, u_in, 0, (const double[]){1, 1}, 1, 2, 4};
+    const PeBandRequest g = {pe_model_find(&c.model, "g")->slot, u_in, 0, (const f64[]){1, 1}, 1, 2, 4};
     TEST_ASSERT_TRUE(pe_band(&c.p, p, &q, 0.95, &g, NULL, NULL, y, pi, NULL));
     TEST_ASSERT_TRUE(y[0] > 0 && isnan(pi[0]));
     pe_stats_free(&q);

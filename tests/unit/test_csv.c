@@ -1,4 +1,5 @@
 #include "core/csv.h"
+#include "q_util.h"
 #include "suites.h"
 #include "unity.h"
 #include <math.h>
@@ -34,7 +35,7 @@ static void test_csv_accepted_forms(void) {
     const char *forms[] = {"x,y\n1,2\n3,4\n",        "x\ty\n1\t2\n3\t4\n",      "x;y\n1;2\n3;4\n",
                            "\xEF\xBB\xBFx,y\n1,2\n3,4", "x,y\r\n1,2\r\n3,4\r\n", "\"x\",\"y\"\n\"1\",2\n 3 ,\"4\"",
                            "\n\nx,y\n\n1,2\n   \n3,4\n\n", "x,y\r1,2\r3,4\r"};
-    for (size_t i = 0; i < sizeof forms / sizeof forms[0]; i++) {
+    for (int i = 0; i < ARRAY_LEN(forms); i++) {
         PeRawTable t = read_ok(forms[i]);
         TEST_ASSERT_EQUAL_INT_MESSAGE(2, t.ncol, forms[i]);
         TEST_ASSERT_EQUAL_INT_MESSAGE(2, t.nrow, forms[i]);
@@ -136,7 +137,7 @@ static void test_csv_names(void) {
 
 static void test_csv_numbers(void) {
     const char *num[] = {"1", "-.5", "+1e3", "  7 "}, *text[] = {"12abc", "0x10", "NaN", "inf", "1e999", "12.3.4", "<", "<a"};
-    double v;
+    f64 v;
     for (int i = 0; i < 4; i++) TEST_ASSERT_EQUAL_INT_MESSAGE(PE_CELL_NUM, pe_cell_parse(num[i], false, &v), num[i]);
     for (int i = 0; i < 8; i++) TEST_ASSERT_EQUAL_INT_MESSAGE(PE_CELL_TEXT, pe_cell_parse(text[i], false, &v), text[i]);
     TEST_ASSERT_EQUAL_INT(PE_CELL_BLANK, pe_cell_parse("  ", false, &v));
@@ -177,7 +178,7 @@ static void test_csv_without_header(void) {
 
 static void test_csv_survives_garbage(void) {
     const char *base[] = {"x,y\n1,2\n3,4\n", "x;y\n\"1,5\";2\n", "\xEF\xBB\xBFx\ty\r\n1\t\"a\"\"b\"\r\n", "x,y,,\n1,2,,\n,,,\n"};
-    unsigned long long r = 88172645463325252ull;
+    u64 r = UINT64_C(88172645463325252);
     for (int i = 0; i < 20000; i++) {
         char s[64];
         const char *b = base[i % 4];
@@ -220,7 +221,7 @@ static void test_csv_never_rounds_to_zero(void) {
     const struct { const char *text; bool number; } cases[] = {{"1e-400", false}, {"-0.001e-330", false}, {"0", true},
                                                                {"0.0", true}, {"0e-400", true}, {"-0", true}, {"5e-324", true}};
     for (int i = 0; i < 7; i++) {
-        double v;
+        f64 v;
         TEST_ASSERT_EQUAL_INT_MESSAGE(cases[i].number ? PE_CELL_NUM : PE_CELL_TEXT, pe_cell_parse(cases[i].text, false, &v), cases[i].text);
     }
 }

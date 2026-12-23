@@ -1,5 +1,6 @@
 #include "core/bind.h"
 #include "helpers.h"
+#include "q_util.h"
 #include "suites.h"
 #include "unity.h"
 #include <stdio.h>
@@ -32,7 +33,7 @@ static void test_bind_collects_numbers(void) {
     TEST_ASSERT_EQUAL_INT(0, s.row_run[2]);
     TEST_ASSERT_EQUAL_DOUBLE(20, s.in[1]);
     TEST_ASSERT_EQUAL_INT(1, s.skipped[0] + s.skipped[1]);
-    double sum = 0;
+    f64 sum = 0;
     for (int i = 0; i < s.nobs; i++) {
         sum += s.obs_y[i];
         TEST_ASSERT_EQUAL_DOUBLE(1, s.obs_w[i]);

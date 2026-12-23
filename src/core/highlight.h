@@ -1,5 +1,4 @@
-#ifndef PE_HIGHLIGHT_H
-#define PE_HIGHLIGHT_H
+#pragma once
 
 #include "core/model.h"
 
@@ -17,5 +16,3 @@ typedef struct {
 /* Coloured pieces of whole lines of model text, in order and never overlapping. Text outside them
  * is plain. m may be NULL or belong to slightly older text. Returns the count, at most cap. */
 int pe_highlight(const char *src, int len, const PeModel *m, PeSpan *out, int cap);
-
-#endif

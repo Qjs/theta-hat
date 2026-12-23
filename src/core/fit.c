@@ -1,6 +1,7 @@
 #include "core/fit.h"
 #include "core/linalg.h"
 #include "core/rng.h"
+#include "q_util.h"
 
 #include <float.h>
 #include <math.h>
@@ -60,12 +61,12 @@ void pe_problem_free_name(const PeProblem *p, int i, char *buf, size_t cap) {
 
 size_t pe_predict_work(const PeProblem *p) { return (size_t)pe_tape_nreg(p->t) + (size_t)p->t->nout + (size_t)p->t->nin; }
 
-bool pe_predict(const PeProblem *p, const double *free, double *yhat, double *jac, double *work, int *bad_obs) {
+bool pe_predict(const PeProblem *p, const f64 *free, f64 *yhat, f64 *jac, f64 *work, int *bad_obs) {
     const PeModel *m = p->m;
     const PeDataset *s = p->s;
     int base[PE_MAX_PARAMS];
     const int nfree = layout(p, base), stride = 1 + m->nparam;
-    double *in = work, *out = in + p->t->nin, *reg = out + p->t->nout;
+    f64 *in = work, *out = in + p->t->nin, *reg = out + p->t->nout;
     int bad = -1, row = -1;
     if (jac) memset(jac, 0, (size_t)s->nobs * (size_t)nfree * sizeof *jac);
     for (int i = 0; i < s->nobs; i++) {
@@ -75,7 +76,7 @@ bool pe_predict(const PeProblem *p, const double *free, double *yhat, double *ja
             for (int k = 0; k < m->nparam; k++) in[m->ninput + k] = free[base[k] + (per_run(p, k) ? s->row_run[row] : 0)];
             pe_tape_eval(p->t, in, out, reg);
         }
-        const double *y = out + s->obs_eq[i] * stride;
+        const f64 *y = out + s->obs_eq[i] * stride;
         bool ok = isfinite(y[0]);
         yhat[i] = y[0];
         for (int k = 0; k < m->nparam && jac; k++) {
@@ -89,28 +90,28 @@ bool pe_predict(const PeProblem *p, const double *free, double *yhat, double *ja
 }
 
 /* Length of column j, safe from overflow and underflow. */
-static double column_length(const double *A, int m, int n, int j) {
-    double big = 0, sum = 0;
+static f64 column_length(const f64 *A, int m, int n, int j) {
+    f64 big = 0, sum = 0;
     for (int i = 0; i < m; i++) big = fmax(big, fabs(A[i * n + j]));
     if (big == 0 || !isfinite(big)) return big;
     for (int i = 0; i < m; i++) {
-        const double v = A[i * n + j] / big;
+        const f64 v = A[i * n + j] / big;
         sum += v * v;
     }
     return big * sqrt(sum);
 }
 
-static double data_length(const PeDataset *s) {
-    double sum = 0;
+static f64 data_length(const PeDataset *s) {
+    f64 sum = 0;
     for (int i = 0; i < s->nobs; i++) sum = hypot(sum, sqrt(s->obs_w[i]) * s->obs_y[i]);
     return sum;
 }
 
-int pe_scaled_svd(const PeProblem *p, const double *free, double *jac, double *norm, double *s, double *V) {
+int pe_scaled_svd(const PeProblem *p, const f64 *free, f64 *jac, f64 *norm, f64 *s, f64 *V) {
     const int m = p->s->nobs, n = pe_problem_nfree(p);
-    const double least = 1e-10 * data_length(p->s);
+    const f64 least = 1e-10 * data_length(p->s);
     for (int i = 0; i < m; i++) {
-        const double w = sqrt(p->s->obs_w[i]);
+        const f64 w = sqrt(p->s->obs_w[i]);
         for (int j = 0; j < n; j++) jac[i * n + j] *= w;
     }
     for (int j = 0; j < n; j++) {
@@ -133,36 +134,36 @@ struct PeFit {
     PeFitStatus status;
     bool placed; /* the current start has been evaluated */
     int iter, total_iter, bad_obs;
-    double data;                      /* length of the weighted data */
-    double sse, lambda, grow, slope;  /* slope: largest cosine between residuals and a free column */
+    f64 data;                     /* length of the weighted data */
+    f64 sse, lambda, grow, slope; /* slope: largest cosine between residuals and a free column */
     bool have_best;
-    double best_sse;
+    f64 best_sse;
     PeFitStatus best_status;
-    double *block; /* everything below points into it */
-    double *x, *trial, *best, *lo, *hi, *g, *scale, *delta, *seeds;
-    double *J, *Jt, *r, *rt, *A, *b, *work;
+    f64 *block; /* everything below points into it */
+    f64 *x, *trial, *best, *lo, *hi, *g, *scale, *delta, *seeds;
+    f64 *J, *Jt, *r, *rt, *A, *b, *work;
 };
 
 /* Spread extra starts evenly: each parameter's range is cut into as many parts as there are
  * starts, and every part is used once, in random order. */
-static void spread_starts(PeFit *f, uint64_t seed) {
+static void spread_starts(PeFit *f, u64 seed) {
     const int count = f->starts - 1;
     int order[MAX_STARTS];
     for (int j = 0; j < f->n; j++) {
         for (int k = 0; k < count; k++) order[k] = k;
         for (int k = count - 1; k > 0; k--) {
-            const int o = (int)(pe_random(&seed) % (uint64_t)(k + 1)), t = order[k];
+            const int o = (int)(pe_random(&seed) % (u64)(k + 1)), t = order[k];
             order[k] = order[o];
             order[o] = t;
         }
         for (int k = 0; k < count; k++) {
-            const double part = (order[k] + pe_random_unit(&seed)) / count;
+            const f64 part = (order[k] + pe_random_unit(&seed)) / count;
             f->seeds[k * f->n + j] = fmin(f->hi[j], fmax(f->lo[j], f->lo[j] * (1 - part) + f->hi[j] * part));
         }
     }
 }
 
-static bool acceptable(const PeProblem *p, int n, const double *start, const double *lo, const double *hi, int starts,
+static bool acceptable(const PeProblem *p, int n, const f64 *start, const f64 *lo, const f64 *hi, int starts,
                        PeDiags *d) {
     const int before = d->total;
     if (n < 1) pe_diag_add(d, 0, 0, 0, "The model has no parameters to fit.");
@@ -172,7 +173,7 @@ static bool acceptable(const PeProblem *p, int n, const double *start, const dou
     for (int i = 0; i < n; i++) {
         char name[2 * PE_NAME_CAP + 4];
         pe_problem_free_name(p, i, name, sizeof name);
-        const double l = lo ? lo[i] : -INFINITY, h = hi ? hi[i] : INFINITY;
+        const f64 l = lo ? lo[i] : -INFINITY, h = hi ? hi[i] : INFINITY;
         if (!isfinite(start[i])) pe_diag_add(d, 0, 0, 0, "Set a start value for %s.", name);
         else if (!(l <= h)) pe_diag_add(d, 0, 0, 0, "The lower bound of %s is above its upper bound.", name);
         else if (start[i] < l || start[i] > h) pe_diag_add(d, 0, 0, 0, "The start value of %s is outside its bounds.", name);
@@ -182,11 +183,10 @@ static bool acceptable(const PeProblem *p, int n, const double *start, const dou
     return d->total == before;
 }
 
-PeFit *pe_fit_begin(const PeProblem *p, const double *start, const double *lo, const double *hi, const PeFitOptions *o,
+PeFit *pe_fit_begin(const PeProblem *p, const f64 *start, const f64 *lo, const f64 *hi, const PeFitOptions *o,
                     PeDiags *d) {
     const int n = pe_problem_nfree(p), m = p->s->nobs;
-    int starts = o && o->starts > 1 ? o->starts : 1;
-    if (starts > MAX_STARTS) starts = MAX_STARTS;
+    const int starts = o ? CLAMP(o->starts, 1, MAX_STARTS) : 1;
     if (!acceptable(p, n, start, lo, hi, starts, d)) return NULL;
 
     PeFit *f = calloc(1, sizeof *f);
@@ -198,12 +198,12 @@ PeFit *pe_fit_begin(const PeProblem *p, const double *start, const double *lo, c
         pe_diag_add(d, 0, 0, 0, "There is not enough memory for this fit.");
         return NULL;
     }
-    double *at = f->block;
-    double **const parts[] = {&f->x, &f->trial, &f->best, &f->lo, &f->hi, &f->g, &f->scale, &f->delta, &f->seeds,
-                              &f->J, &f->Jt, &f->r, &f->rt, &f->A, &f->b, &f->work};
+    f64 *at = f->block;
+    f64 **const parts[] = {&f->x, &f->trial, &f->best, &f->lo, &f->hi, &f->g, &f->scale, &f->delta, &f->seeds,
+                           &f->J, &f->Jt, &f->r, &f->rt, &f->A, &f->b, &f->work};
     const size_t sizes[] = {N, N, N, N, N, N, N, N, (size_t)(starts - 1) * N,
                             M * N, M * N, M, M, (M + N) * N, M + N, pe_predict_work(p)};
-    for (size_t i = 0; i < sizeof sizes / sizeof *sizes; i++) {
+    for (int i = 0; i < ARRAY_LEN(sizes); i++) {
         *parts[i] = at;
         at += sizes[i];
     }
@@ -225,12 +225,12 @@ PeFit *pe_fit_begin(const PeProblem *p, const double *start, const double *lo, c
 }
 
 /* Weighted residuals and Jacobian at x. Returns the sum of squares, infinite outside the domain. */
-static double evaluate(PeFit *f, const double *x, double *J, double *r, int *bad) {
+static f64 evaluate(PeFit *f, const f64 *x, f64 *J, f64 *r, int *bad) {
     if (!pe_predict(&f->p, x, r, J, f->work, bad)) return INFINITY;
-    double sse = 0, worst = -1;
+    f64 sse = 0, worst = -1;
     int worst_obs = 0;
     for (int i = 0; i < f->m; i++) {
-        const double w = sqrt(f->p.s->obs_w[i]);
+        const f64 w = sqrt(f->p.s->obs_w[i]);
         r[i] = w * (f->p.s->obs_y[i] - r[i]);
         for (int j = 0; j < f->n; j++) J[i * f->n + j] *= w;
         sse += r[i] * r[i];
@@ -243,7 +243,7 @@ static double evaluate(PeFit *f, const double *x, double *J, double *r, int *bad
 /* The current start has ended: keep it if it is the best, then move on. */
 static void end_start(PeFit *f, PeFitStatus st) {
     if (st == PE_FIT_CONVERGED) {
-        double norm[PE_MAX_PARAMS], s[PE_MAX_PARAMS], V[PE_MAX_PARAMS * PE_MAX_PARAMS];
+        f64 norm[PE_MAX_PARAMS], s[PE_MAX_PARAMS], V[PE_MAX_PARAMS * PE_MAX_PARAMS];
         int bad;
         if (!pe_predict(&f->p, f->x, f->rt, f->Jt, f->work, &bad) || pe_scaled_svd(&f->p, f->x, f->Jt, norm, s, V) < f->n)
             st = PE_FIT_RANK_DEFICIENT;
@@ -272,13 +272,13 @@ static bool held(const PeFit *f, int j) { /* at a bound that the fit pushes agai
 
 /* Take in a newly accepted point. True when it already is the answer. */
 static bool arrive(PeFit *f) {
-    const double len = sqrt(f->sse);
+    const f64 len = sqrt(f->sse);
     f->slope = 0;
     for (int j = 0; j < f->n; j++) {
-        double g = 0;
+        f64 g = 0;
         for (int i = 0; i < f->m; i++) g += f->J[i * f->n + j] * f->r[i];
         f->g[j] = g;
-        const double col = column_length(f->J, f->m, f->n, j);
+        const f64 col = column_length(f->J, f->m, f->n, j);
         f->scale[j] = fmax(f->scale[j], col);
         if (!held(f, j) && col > 0 && len > 0) f->slope = fmax(f->slope, fabs(g) / col / len);
     }
@@ -301,7 +301,7 @@ static void place(PeFit *f) {
     }
 }
 
-static double scale_of(const PeFit *f, int j) { return f->scale[j] > 0 ? f->scale[j] : 1; }
+static f64 scale_of(const PeFit *f, int j) { return f->scale[j] > 0 ? f->scale[j] : 1; }
 
 /* Solve for a damped step over the parameters that may move. Fills delta and trial. */
 static bool propose(PeFit *f) {
@@ -318,7 +318,7 @@ static bool propose(PeFit *f) {
         f->b[i] = f->r[i];
     }
     for (int c = 0; c < k; c++) f->A[(f->m + c) * k + c] = sqrt(f->lambda);
-    double step[PE_MAX_PARAMS];
+    f64 step[PE_MAX_PARAMS];
     if (!pe_qr_solve(f->A, f->m + k, k, f->b, step)) return false;
     for (int c = 0; c < k; c++) {
         const int j = move[c];
@@ -329,8 +329,8 @@ static bool propose(PeFit *f) {
     return true;
 }
 
-static void swap(double **a, double **b) {
-    double *t = *a;
+static void swap(f64 **a, f64 **b) {
+    f64 *t = *a;
     *a = *b;
     *b = t;
 }
@@ -343,10 +343,10 @@ static void try_step(PeFit *f) {
     f->iter++;
     f->total_iter++;
     const bool solved = propose(f);
-    double predicted = 0, actual = -INFINITY, step = 0, size = 0, sse = INFINITY;
+    f64 predicted = 0, actual = -INFINITY, step = 0, size = 0, sse = INFINITY;
     if (solved) {
         for (int i = 0; i < f->m; i++) {
-            double t = 0;
+            f64 t = 0;
             for (int j = 0; j < f->n; j++) t += f->J[i * f->n + j] * f->delta[j];
             predicted += t * (2 * f->r[i] - t);
         }
@@ -362,13 +362,13 @@ static void try_step(PeFit *f) {
         }
     }
     const bool settled = solved && step <= 1e-12 * size && predicted <= 1e-12 * f->sse && fabs(actual) <= 1e-12 * f->sse;
-    const double gain = predicted > 0 ? actual / predicted : -1;
+    const f64 gain = predicted > 0 ? actual / predicted : -1;
     if (gain > 1e-4) {
         swap(&f->x, &f->trial);
         swap(&f->J, &f->Jt);
         swap(&f->r, &f->rt);
         f->sse = sse;
-        const double q = 2 * gain - 1;
+        const f64 q = 2 * gain - 1;
         f->lambda = fmax(1e-16, f->lambda * fmax(1.0 / 3, 1 - q * q * q));
         f->grow = 2;
         if (arrive(f) || (settled && flat(f))) {
@@ -411,8 +411,8 @@ void pe_fit_cancel(PeFit *f) {
 static bool current_is_best(const PeFit *f) { return !f->have_best || f->sse < f->best_sse; }
 
 PeFitStatus pe_fit_status(const PeFit *f) { return f->status; }
-const double *pe_fit_params(const PeFit *f) { return current_is_best(f) && f->start < f->starts ? f->x : f->best; }
-double pe_fit_sse(const PeFit *f) { return current_is_best(f) ? f->sse : f->best_sse; }
+const f64 *pe_fit_params(const PeFit *f) { return current_is_best(f) && f->start < f->starts ? f->x : f->best; }
+f64 pe_fit_sse(const PeFit *f) { return current_is_best(f) ? f->sse : f->best_sse; }
 int pe_fit_iterations(const PeFit *f) { return f->total_iter; }
 int pe_fit_bad_obs(const PeFit *f) { return f->bad_obs; }
 

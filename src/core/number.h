@@ -1,8 +1,6 @@
-#ifndef PE_NUMBER_H
-#define PE_NUMBER_H
+#pragma once
 
-#include <stdbool.h>
-#include <stddef.h>
+#include "q_util.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -13,9 +11,8 @@ size_t pe_number_length(const char *s, size_t len, char decimal);
 
 /* Read a whole string as a finite decimal number, ignoring surrounding spaces. Hexadecimal,
  * NaN, infinity, out-of-range values and trailing text are refused. Independent of the locale. */
-bool pe_parse_number(const char *s, size_t len, bool decimal_comma, double *out);
+bool pe_parse_number(const char *s, size_t len, bool decimal_comma, f64 *out);
 
 #ifdef __cplusplus
 }
-#endif
 #endif

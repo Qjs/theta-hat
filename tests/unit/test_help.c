@@ -1,4 +1,5 @@
 #include "core/bind.h"
+#include "q_util.h"
 #include "core/helptext.h"
 #include "suites.h"
 #include "unity.h"
@@ -51,7 +52,7 @@ static void test_help_examples_behave_as_stated(void) {
     for (int page = 0; page < 2; page++)
         for (const char *at = page ? LANG : DATA; pe_help_next(&at, &b);) {
             if (b.kind != PE_HELP_CODE) continue;
-            snprintf(msg, sizeof msg, "%.*s", b.len < 180 ? b.len : 180, b.text);
+            snprintf(msg, sizeof msg, "%.*s", MIN(b.len, 180), b.text);
             const bool valid = tag_is(&b, "csv valid") || tag_is(&b, "model valid");
             TEST_ASSERT_TRUE_MESSAGE(valid || tag_is(&b, "csv invalid") || tag_is(&b, "model invalid"), msg);
             const bool ok = b.tag[0] == 'c' ? data_works(b.text, (size_t)b.len, &d) : model_parses(b.text, (size_t)b.len, &d);
@@ -106,7 +107,7 @@ static void test_help_explains_every_refusal(void) {
     static const char *bad[] = {"", "x,y\n", "x,x\n1,2\n", "x,y\n1\n", "PK\3\4....", "\xFF\xFEx", "x,\"y\n1,2\n", "x,y\n1,abc\n",
                                 "x,y\n,1\n", "x;y\n1,5;2\n", "x,y\n1,<3\n", "x,y\n1,\n", "run,x,y\n,1,2\n", "p,q\n1,2\n"};
     PeDiags d;
-    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
+    for (int i = 0; i < ARRAY_LEN(bad); i++) {
         TEST_ASSERT_FALSE_MESSAGE(data_works(bad[i], strlen(bad[i]), &d), bad[i]);
         check_topic(&d);
     }
@@ -132,12 +133,12 @@ static void test_help_lists_exactly_the_functions(void) {
     }
     for (int f = 0; f < pe_function_count(); f++) TEST_ASSERT_TRUE_MESSAGE(seen[f], pe_function_name(f));
     static const char *words[] = {"fixed ", "per_run ", "objective least_squares weights ", "a^b", "a/b", "a < b", "a <= b", "a > b", "a >= b"};
-    for (size_t i = 0; i < sizeof words / sizeof *words; i++) TEST_ASSERT_NOT_NULL_MESSAGE(strstr(LANG, words[i]), words[i]);
+    for (int i = 0; i < ARRAY_LEN(words); i++) TEST_ASSERT_NOT_NULL_MESSAGE(strstr(LANG, words[i]), words[i]);
 }
 
 static void test_help_promises_nothing_missing(void) {
     static const char *later[] = {"likelihood", "lognormal", "poisson", "/dt", "ODE", "differential", "bootstrap", "time-varying", "`", "**"};
-    for (size_t i = 0; i < sizeof later / sizeof *later; i++) {
+    for (int i = 0; i < ARRAY_LEN(later); i++) {
         const char *in = strstr(LANG, later[i]);
         while (in && !strcmp(later[i], "`") && (in[1] == '`' || in[-1] == '`')) in = strstr(in + 1, "`");
         TEST_ASSERT_NULL_MESSAGE(in, later[i]);

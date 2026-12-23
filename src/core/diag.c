@@ -1,4 +1,5 @@
 #include "core/diag.h"
+#include "q_util.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -10,7 +11,7 @@ void pe_diag_clear(PeDiags *d) {
 
 void pe_diag_add(PeDiags *d, int line, int col, int len, const char *fmt, ...) {
     d->total++;
-    if (d->n == (int)(sizeof d->items / sizeof d->items[0])) return;
+    if (d->n == ARRAY_LEN(d->items)) return;
     PeDiag *item = &d->items[d->n++];
     item->line = line;
     item->col = col;

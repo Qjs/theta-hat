@@ -1,4 +1,5 @@
 #include "core/lang.h"
+#include "q_util.h"
 
 #include "core/number.h"
 
@@ -15,7 +16,7 @@ static const struct {
     {"cos", PE_COS, 1},   {"tan", PE_TAN, 1}, {"tanh", PE_TANH, 1},   {"abs", PE_ABS, 1},   {"min", PE_MIN, 2},
     {"max", PE_MAX, 2},   {"if", PE_IF, 3},
 };
-enum { NFUNCTIONS = sizeof FUNCTIONS / sizeof FUNCTIONS[0] };
+enum { NFUNCTIONS = ARRAY_LEN(FUNCTIONS) };
 
 static const char *const WORDS[] = {"fixed", "per_run", "objective", "weights", "least_squares", "init", "loglik", "run"};
 
@@ -28,7 +29,7 @@ static bool name_char(char c) { return letter(c) || (c >= '0' && c <= '9') || c 
 bool pe_word_reserved(const char *s) {
     for (int i = 0; i < NFUNCTIONS; i++)
         if (!strcmp(s, FUNCTIONS[i].name)) return true;
-    for (size_t i = 0; i < sizeof WORDS / sizeof WORDS[0]; i++)
+    for (int i = 0; i < ARRAY_LEN(WORDS); i++)
         if (!strcmp(s, WORDS[i])) return true;
     return false;
 }
@@ -194,8 +195,8 @@ static int parse_call(Parser *P, const Token *name) {
     int f = 0;
     while (f < NFUNCTIONS && !is_word(name, FUNCTIONS[f].name)) f++;
     if (f == NFUNCTIONS) {
-        FAIL(P, name->col, name->len, "unknown function %.*s. For a product, write %.*s*(...).", name->len < 60 ? name->len : 60,
-             name->s, name->len < 60 ? name->len : 60, name->s);
+        FAIL(P, name->col, name->len, "unknown function %.*s. For a product, write %.*s*(...).", MIN(name->len, 60),
+             name->s, MIN(name->len, 60), name->s);
         return -1;
     }
     Token open = P->t;
@@ -224,7 +225,7 @@ static int parse_primary(Parser *P) {
     Token t = P->t;
     if (P->failed) return -1;
     if (t.kind == T_NUM) {
-        double v;
+        f64 v;
         if (!pe_parse_number(t.s, (size_t)t.len, false, &v)) {
             const char *e = memchr(t.s, 'e', (size_t)t.len);
             if (!e) e = memchr(t.s, 'E', (size_t)t.len);
@@ -454,26 +455,26 @@ int pe_subtree_first(const PeProgram *p, int node) {
 }
 
 /* An infinite result that only means "too large to store", unlike 1/0 or log(0). */
-static bool overflowed(PeOp op, double x, double y, double r) {
+static bool overflowed(PeOp op, f64 x, f64 y, f64 r) {
     if (!isinf(r)) return false;
     if (op == PE_DIV) return y != 0;
     if (op == PE_LOG || op == PE_LOG10 || op == PE_POW) return x != 0;
     return true;
 }
 
-static bool evaluate(const PeProgram *p, int node, const double *name_values, bool allow_overflow, double *out,
-                     int *bad_node, double *largest) {
+static bool evaluate(const PeProgram *p, int node, const f64 *name_values, bool allow_overflow, f64 *out,
+                     int *bad_node, f64 *largest) {
     *largest = 0;
     /* Children precede parents, so one forward pass does it. fault[] carries the first failure
      * upward, and if() drops the failures of the branch it does not take. */
-    double v[PE_MAX_NODES];
+    f64 v[PE_MAX_NODES];
     int fault[PE_MAX_NODES];
     const int first = pe_subtree_first(p, node);
     for (int i = first; i <= node; i++) {
         const PeNode *n = &p->nodes[i];
         const int a = n->a - first, b = n->b - first, c = n->c - first, k = i - first;
-        const double x = n->a >= 0 ? v[a] : 0, y = n->b >= 0 ? v[b] : 0;
-        double r = 0;
+        const f64 x = n->a >= 0 ? v[a] : 0, y = n->b >= 0 ? v[b] : 0;
+        f64 r = 0;
         int f = -1;
         if (n->a >= 0) f = fault[a];
         if (n->op != PE_IF) {
@@ -499,8 +500,8 @@ static bool evaluate(const PeProgram *p, int node, const double *name_values, bo
         case PE_TAN: r = tan(x); break;
         case PE_TANH: r = tanh(x); break;
         case PE_ABS: r = fabs(x); break;
-        case PE_MIN: r = x < y ? x : y; break;
-        case PE_MAX: r = x > y ? x : y; break;
+        case PE_MIN: r = MIN(x, y); break;
+        case PE_MAX: r = MAX(x, y); break;
         case PE_IF: r = x != 0 ? y : v[c]; break;
         case PE_LT: r = x < y; break;
         case PE_LE: r = x <= y; break;
@@ -519,12 +520,12 @@ static bool evaluate(const PeProgram *p, int node, const double *name_values, bo
     return true;
 }
 
-bool pe_direct_eval(const PeProgram *p, int node, const double *name_values, double *out, int *bad_node) {
-    double largest;
+bool pe_direct_eval(const PeProgram *p, int node, const f64 *name_values, f64 *out, int *bad_node) {
+    f64 largest;
     return evaluate(p, node, name_values, false, out, bad_node, &largest);
 }
 
-bool pe_direct_eval_scaled(const PeProgram *p, int node, const double *name_values, double *out, int *bad_node,
-                           double *largest) {
+bool pe_direct_eval_scaled(const PeProgram *p, int node, const f64 *name_values, f64 *out, int *bad_node,
+                           f64 *largest) {
     return evaluate(p, node, name_values, true, out, bad_node, largest);
 }
