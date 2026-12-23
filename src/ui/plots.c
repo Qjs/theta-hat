@@ -118,8 +118,8 @@ static int choose_equation(const PeModel *m, Tab tab, const char *label) {
             n++;
         }
     if (!n) return -1;
-    if (n > 1 || tab == TAB_EQUATIONS) combo(label, names, n, &at, 9);
-    snprintf(choice[tab].eq, sizeof choice[tab].eq, "%s", names[at]);
+    if ((n > 1 || tab == TAB_EQUATIONS) && combo(label, names, n, &at, 9)) /* remember only what the user picked */
+        snprintf(choice[tab].eq, sizeof choice[tab].eq, "%s", names[at]);
     return slots[at];
 }
 
@@ -141,8 +141,8 @@ static int choose_x(const PeModel *m, Tab tab, int eq) {
     if (!n) return -1;
     for (int i = 0; i < n; i++)
         if (!strcmp(names[i], choice[tab].x)) at = i;
-    if (n > 1) combo("Horizontal axis", names, n, &at, 9);
-    snprintf(choice[tab].x, sizeof choice[tab].x, "%s", names[at]);
+    if (n > 1 && combo("Horizontal axis", names, n, &at, 9))
+        snprintf(choice[tab].x, sizeof choice[tab].x, "%s", names[at]);
     return slots[at];
 }
 
