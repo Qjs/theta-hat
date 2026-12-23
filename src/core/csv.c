@@ -23,6 +23,7 @@ typedef struct {
     int nrecord, cap_record;
     int empty_records;  /* only separators */
     int unclosed_line;  /* 0 when every quote is closed */
+    int stray_line;     /* the first with text after a closing quote, or 0 */
     bool too_wide, no_memory;
 } Records;
 
@@ -104,6 +105,8 @@ static void split(const char *s, size_t len, char delim, int max_records, Record
                     r->pool[r->npool++] = s[i++];
                 }
                 i++;
+                while (i < len && (s[i] == ' ' || s[i] == '\t') && s[i] != delim) i++;
+                if (i < len && s[i] != delim && s[i] != '\n' && !r->stray_line) r->stray_line = line;
             }
             while (i < len && s[i] != delim && s[i] != '\n') r->pool[r->npool++] = s[i++];
             r->pool[r->npool++] = 0;
@@ -134,7 +137,7 @@ static char detect_delim(const char *s, size_t len) {
         Records r;
         split(s, len, choices[c], 20, &r);
         int score = 0;
-        if (r.nrecord && r.records[0].count > 1)
+        if (r.nrecord && r.records[0].count > 1 && !r.stray_line)
             for (int i = 0; i < r.nrecord; i++) score += r.records[i].count == r.records[0].count;
         if (score > best_score) {
             best_score = score;
@@ -367,6 +370,8 @@ bool pe_csv_read(const void *bytes, size_t len, const char *file, const PeCsvOpt
     if (r.no_memory) FAIL("limits", 0, "There is not enough memory to read %s.", file);
     else if (r.unclosed_line)
         FAIL("header-row", r.unclosed_line, "%s: the quote (\") opened on line %d is never closed.", file, r.unclosed_line);
+    else if (r.stray_line)
+        FAIL("numbers", r.stray_line, "%s line %d has text after the closing quote (\"). Put the whole value inside the quotes, or remove them.", file, r.stray_line);
     else if (r.too_wide || (r.nrecord && r.records[0].used > PE_MAX_COLUMNS)) FAIL("limits", 0, "%s has more than %d columns.", file, PE_MAX_COLUMNS);
     else if (!r.nrecord) FAIL("header-row", 0, "%s is empty.", file);
     else if (r.nrecord == skip) FAIL("header-row", 0, "%s has column names but no data rows.", file);

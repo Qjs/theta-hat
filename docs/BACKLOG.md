@@ -12,8 +12,6 @@ Known gaps, found in review and not yet fixed:
 
 - Several starts work in the solver but have no control in the app.
 - The correlation matrix is worked out but not shown.
-- Text after a closing quote is joined on, so `"1"2` is read as 12. Refuse it.
-- A number too small to store, such as `1e-400`, is read as 0. Refuse it.
 - With measured columns of very different size, a parameter that affects only the small one can be reported as having no effect.
 - From a start very far away, a nearly flat parameter can stall the whole fit. The app says so and asks for other starts.
 

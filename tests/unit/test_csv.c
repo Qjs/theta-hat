@@ -204,6 +204,27 @@ static void test_csv_survives_garbage(void) {
     }
 }
 
+static void test_csv_refuses_text_after_a_quote(void) {
+    refuse("x,y\n\"1\"2,3\n", "line 2");
+    refuse("x,y\n\"1\"2,3\n", "after the closing quote");
+    PeRawTable t = read_ok("x,y\n\"1\" ,3\n\"\",4\n");
+    TEST_ASSERT_EQUAL_INT(PE_CELL_NUM, t.cells[0].kind);
+    TEST_ASSERT_EQUAL_INT(PE_CELL_BLANK, t.cells[2].kind);
+    pe_raw_free(&t);
+    t = read_ok("x;y\n\"1,5\";3\n"); /* only the right separator decides */
+    TEST_ASSERT_EQUAL_INT(2, t.ncol);
+    pe_raw_free(&t);
+}
+
+static void test_csv_never_rounds_to_zero(void) {
+    const struct { const char *text; bool number; } cases[] = {{"1e-400", false}, {"-0.001e-330", false}, {"0", true},
+                                                               {"0.0", true}, {"0e-400", true}, {"-0", true}, {"5e-324", true}};
+    for (int i = 0; i < 7; i++) {
+        double v;
+        TEST_ASSERT_EQUAL_INT_MESSAGE(cases[i].number ? PE_CELL_NUM : PE_CELL_TEXT, pe_cell_parse(cases[i].text, false, &v), cases[i].text);
+    }
+}
+
 void suite_csv(void) {
     RUN_TEST(test_csv_accepted_forms);
     RUN_TEST(test_csv_quoting_and_lines);
@@ -216,4 +237,6 @@ void suite_csv(void) {
     RUN_TEST(test_csv_decimal_comma);
     RUN_TEST(test_csv_without_header);
     RUN_TEST(test_csv_survives_garbage);
+    RUN_TEST(test_csv_refuses_text_after_a_quote);
+    RUN_TEST(test_csv_never_rounds_to_zero);
 }

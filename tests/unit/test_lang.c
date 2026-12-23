@@ -197,6 +197,15 @@ static void test_lang_name_rules(void) {
     for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) TEST_ASSERT_FALSE_MESSAGE(pe_name_valid(bad[i]), bad[i]);
 }
 
+static void test_lang_refuses_numbers_too_small_to_store(void) {
+    PeProgram p;
+    PeDiags d;
+    pe_diag_clear(&d);
+    TEST_ASSERT_FALSE(pe_parse("y = 1e-400*x", 12, &p, &d));
+    TEST_ASSERT_NOT_NULL_MESSAGE(strstr(d.items[0].msg, "too small"), d.items[0].msg);
+    pe_program_free(&p);
+}
+
 void suite_lang(void) {
     RUN_TEST(test_lang_precedence);
     RUN_TEST(test_lang_errors_have_positions);
@@ -206,4 +215,5 @@ void suite_lang(void) {
     RUN_TEST(test_lang_eval_names_the_failing_operation);
     RUN_TEST(test_lang_numbers);
     RUN_TEST(test_lang_name_rules);
+    RUN_TEST(test_lang_refuses_numbers_too_small_to_store);
 }

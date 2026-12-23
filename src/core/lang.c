@@ -226,7 +226,10 @@ static int parse_primary(Parser *P) {
     if (t.kind == T_NUM) {
         double v;
         if (!pe_parse_number(t.s, (size_t)t.len, false, &v)) {
-            FAIL(P, t.col, t.len, "This number is too large.");
+            const char *e = memchr(t.s, 'e', (size_t)t.len);
+            if (!e) e = memchr(t.s, 'E', (size_t)t.len);
+            const bool small = e ? e[1] == '-' : *t.s == '0' || *t.s == '.';
+            FAIL(P, t.col, t.len, "This number is too %s.", small ? "small" : "large");
             return -1;
         }
         next(P);

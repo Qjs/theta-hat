@@ -85,6 +85,8 @@ x,y
 ```
 
 - Words such as NaN or n/a are not numbers. Leave the cell blank instead.
+- A number too small to store, below about 1e-323, is refused rather than read as 0.
+- Text right after a closing quote, as in "1"2, is refused.
 - Values such as <10, meaning below a limit, are not supported yet.
 - Weights must be greater than 0.
 

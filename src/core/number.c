@@ -51,6 +51,9 @@ bool pe_parse_number(const char *s, size_t len, bool decimal_comma, double *out)
     char *end;
     double v = strtod(text, &end);
     if (*end || !isfinite(v)) return false;
+    if (v == 0) /* too small to store? Zero itself has no other digit before its exponent */
+        for (size_t i = 0; i < len && s[i] != 'e' && s[i] != 'E'; i++)
+            if (s[i] >= '1' && s[i] <= '9') return false;
     *out = v;
     return true;
 }
