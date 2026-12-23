@@ -134,6 +134,39 @@ target_link_libraries(pe_engine PUBLIC pe_session PRIVATE pe_plot)
 target_compile_definitions(pe_engine PRIVATE PE_VERSION="${PROJECT_VERSION}")
 pe_set_warnings(pe_engine)
 
+# ---- MCP server: the engine as a module for Node, and the program around it ---
+if(EMSCRIPTEN)
+    set(mcp_dir ${CMAKE_CURRENT_BINARY_DIR}/mcp)
+    add_executable(pe-engine src/engine/wasm.c)
+    pe_set_warnings(pe-engine)
+    target_link_libraries(pe-engine PRIVATE pe_engine)
+    set(mcp_calls new free model file load param point point_value fit chart_json check_json fit_json predict_json help version)
+    list(TRANSFORM mcp_calls PREPEND _pe_engine_)
+    list(JOIN mcp_calls "," mcp_exports)
+    set_target_properties(pe-engine PROPERTIES SUFFIX ".mjs" RUNTIME_OUTPUT_DIRECTORY ${mcp_dir})
+    target_link_options(pe-engine PRIVATE
+        -sENVIRONMENT=node -sMODULARIZE=1 -sEXPORT_ES6=1 -sFILESYSTEM=0 -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=512MB
+        -sSTACK_SIZE=1MB -sEXPORTED_FUNCTIONS=_malloc,_free,${mcp_exports}
+        -sEXPORTED_RUNTIME_METHODS=UTF8ToString,HEAPU8)
+
+    file(GLOB mcp_sources CONFIGURE_DEPENDS mcp/*.mjs mcp/package.json)
+    set(mcp_licences
+        SymEngine external/symengine/LICENSE cimgui external/cimgui/LICENSE Dear-ImGui external/cimgui/imgui/LICENSE.txt
+        cimplot external/cimplot/LICENSE ImPlot external/cimplot/implot/LICENSE)
+    set(mcp_copies "")
+    foreach(file ${mcp_sources})
+        get_filename_component(name ${file} NAME)
+        add_custom_command(OUTPUT ${mcp_dir}/${name} DEPENDS ${file} COMMAND ${CMAKE_COMMAND} -E copy ${file} ${mcp_dir}/${name})
+        list(APPEND mcp_copies ${mcp_dir}/${name})
+    endforeach()
+    while(mcp_licences)
+        list(POP_FRONT mcp_licences name file)
+        configure_file(${file} ${mcp_dir}/licences/${name}.txt COPYONLY)
+    endwhile()
+    configure_file(docs/third-party.md ${mcp_dir}/licences/third-party.md COPYONLY)
+    add_custom_target(pe-mcp ALL DEPENDS ${mcp_copies} pe-engine)
+endif()
+
 # ---- window: cimgui, cimplot, SDL3 and OpenGL -------------------------------
 option(PE_APP "Build the app itself, not only the tests" ON)
 if(PE_APP)

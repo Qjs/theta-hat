@@ -37,6 +37,9 @@ if(EMSCRIPTEN)
     target_link_options(pe_tests PRIVATE -sENVIRONMENT=node -sNODERAWFS=1 -sALLOW_MEMORY_GROWTH=1
         -sSTACK_SIZE=1MB -sEXIT_RUNTIME=1)
     add_test(NAME pe.unit COMMAND node ${CMAKE_SOURCE_DIR}/tests/wasm/run.mjs $<TARGET_FILE:pe_tests>)
+    file(GLOB mcp_tests CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/tests/mcp/*.test.mjs)
+    add_test(NAME pe.mcp COMMAND node --test ${mcp_tests})
+    set_tests_properties(pe.mcp PROPERTIES ENVIRONMENT PE_MCP_DIR=${CMAKE_BINARY_DIR}/mcp)
 else()
     add_test(NAME pe.unit COMMAND pe_tests)
 
