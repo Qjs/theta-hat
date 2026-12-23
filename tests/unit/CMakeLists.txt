@@ -21,6 +21,7 @@ add_executable(pe_tests
     test_import.c
     test_plotdata.c
     test_json.c
+    test_engine.c
 )
 target_include_directories(pe_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(pe_tests PRIVATE pe_engine pe_session pe_core pe_sym unity::framework)
@@ -63,7 +64,8 @@ else()
     add_executable(pe_tests_sanitized ${core_sources} ${sym_sources} ${session_sources} ${engine_sources} ${test_sources})
     target_include_directories(pe_tests_sanitized PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR})
     target_include_directories(pe_tests_sanitized SYSTEM PRIVATE ${sym_includes})
-    target_compile_definitions(pe_tests_sanitized PRIVATE PE_TEST_DATA="${CMAKE_SOURCE_DIR}/tests/data")
+    target_compile_definitions(pe_tests_sanitized PRIVATE PE_TEST_DATA="${CMAKE_SOURCE_DIR}/tests/data"
+        PE_VERSION="${PROJECT_VERSION}")
     target_compile_options(pe_tests_sanitized PRIVATE -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all)
     target_link_options(pe_tests_sanitized PRIVATE -fsanitize=address,undefined)
     target_link_libraries(pe_tests_sanitized PRIVATE symengine unity::framework m)

@@ -20,4 +20,5 @@ void suite_help(void);
 void suite_import(void);
 void suite_plotdata(void);
 void suite_json(void);
+void suite_engine(void);
 #endif

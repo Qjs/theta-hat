@@ -1,0 +1,530 @@
+#include "engine/engine.h"
+#include "core/helptext.h"
+#include "engine/json.h"
+#include "import.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct {
+    int run; /* index in the data */
+    double x[PE_MAX_INPUTS];
+    bool set[PE_MAX_INPUTS];
+} Point;
+
+struct PeEngine {
+    PeSession *s;
+    PeImport import;
+    PeDiags errors;      /* of requests to the engine itself */
+    PeDiags file_errors; /* files that could not become a table */
+    PeDiags notes;       /* about the files, harmless */
+    bool have_files, bad_point;
+    int starts;
+    double seed;
+    Point *points;
+    int npoint, cap_point;
+    PeJson json;
+};
+
+PeEngine *pe_engine_new(void) {
+    PeEngine *e = calloc(1, sizeof *e);
+    if (e) e->s = pe_session_new();
+    if (e && !e->s) {
+        free(e);
+        return NULL;
+    }
+    if (e) e->starts = 1;
+    return e;
+}
+
+void pe_engine_free(PeEngine *e) {
+    if (!e) return;
+    pe_import_clear(&e->import);
+    pe_session_free(e->s);
+    free(e->points);
+    free(e->json.s);
+    free(e);
+}
+
+static PeView view(const PeEngine *e) {
+    PeView v;
+    pe_session_view(e->s, &v);
+    return v;
+}
+
+static bool any_error(const PeEngine *e) {
+    const PeView v = view(e);
+    return e->errors.total || e->file_errors.total || v.errors->total || v.data_errors->total;
+}
+
+/* ---- input --------------------------------------------------------------------- */
+
+void pe_engine_model(PeEngine *e, const char *text) { pe_session_set_text(e->s, text); }
+
+void pe_engine_file(PeEngine *e, const char *name, const void *bytes, size_t len) {
+    e->have_files = true;
+    pe_import_add(&e->import, name, bytes, len);
+}
+
+bool pe_engine_load(PeEngine *e, char delim, bool decimal_comma, bool first_row_is_data) {
+    const PeTable empty = {0};
+    e->import.options = (PeCsvOptions){delim, decimal_comma, first_row_is_data};
+    pe_import_check(&e->import, &empty);
+    e->notes = e->import.notes; /* committing clears them */
+    const bool ok = pe_import_commit(&e->import, e->s);
+    if (!ok) e->file_errors = e->import.problems;
+    return ok;
+}
+
+/* "a, b and c", ending in ", ..." when there is not enough room. */
+static void list_names(const PeModel *m, const int *sym, int n, char *out, size_t cap) {
+    size_t len = 0;
+    out[0] = 0;
+    for (int i = 0; i < n; i++) {
+        const char *name = m->sym[sym[i]].name, *before = !i ? "" : i + 1 < n ? ", " : " and ";
+        if (len + strlen(before) + strlen(name) + 6 > cap) {
+            snprintf(out + len, cap - len, ", ...");
+            return;
+        }
+        len += (size_t)snprintf(out + len, cap - len, "%s%s", before, name);
+    }
+}
+
+bool pe_engine_param(PeEngine *e, const char *name, double start, double lo, double hi) {
+    const PeView v = view(e);
+    if (!v.model) return false; /* the model's own errors say why */
+    for (int i = 0; i < pe_session_nparam(e->s); i++) {
+        PeParamRow *r = pe_session_param(e->s, i);
+        if (strcmp(r->name, name) != 0) continue;
+        r->start = start;
+        r->lo = isnan(lo) ? -INFINITY : lo;
+        r->hi = isnan(hi) ? INFINITY : hi;
+        pe_session_params_changed(e->s, true);
+        return true;
+    }
+    char names[140];
+    list_names(v.model, v.model->param_sym, v.model->nparam, names, sizeof names);
+    pe_diag_add(&e->errors, 0, 0, 0, "%.60s is not a parameter of this model. Its parameters: %s.", name, names[0] ? names : "none");
+    return false;
+}
+
+/* ---- points -------------------------------------------------------------------- */
+
+/* The run with this label in the data, or -1. Labels are compared whole. */
+static int find_run(const PeView *v, const char *label) {
+    const int col = pe_table_column(v->table, "run");
+    for (int r = 0; col >= 0 && r < v->table->nrow; r++)
+        if (!strcmp(pe_table_text(v->table, r, col), label)) return v->data->row_run[r];
+    return -1;
+}
+
+static bool per_run(const PeModel *m) {
+    for (int i = 0; i < m->nparam; i++)
+        if (m->sym[m->param_sym[i]].role == PE_PARAM_RUN) return true;
+    return false;
+}
+
+bool pe_engine_point(PeEngine *e, const char *run) {
+    const PeView v = view(e);
+    e->bad_point = true;
+    if (!v.data) return false; /* reported elsewhere */
+    const int at = run ? find_run(&v, run) : 0;
+    if (at < 0) {
+        pe_diag_add(&e->errors, 0, 0, 0, "Point %d: the data has no run named %.60s.", e->npoint + 1, run);
+        return false;
+    }
+    if (!run && v.data->nrun > 1 && per_run(v.model)) {
+        pe_diag_add(&e->errors, 0, 0, 0, "Point %d needs a run, because the model has parameters that differ by run.", e->npoint + 1);
+        return false;
+    }
+    if (e->npoint == e->cap_point) {
+        const int cap = e->cap_point ? e->cap_point * 2 : 16;
+        Point *bigger = realloc(e->points, (size_t)cap * sizeof *bigger);
+        if (!bigger) {
+            pe_diag_add(&e->errors, 0, 0, 0, "There is not enough memory for these points.");
+            return false;
+        }
+        e->points = bigger;
+        e->cap_point = cap;
+    }
+    memset(&e->points[e->npoint], 0, sizeof *e->points);
+    e->points[e->npoint++].run = at;
+    e->bad_point = false;
+    return true;
+}
+
+bool pe_engine_point_value(PeEngine *e, const char *input, double value) {
+    const PeView v = view(e);
+    if (e->bad_point || !v.model || !e->npoint) return false;
+    if (!isfinite(value)) {
+        pe_diag_add(&e->errors, 0, 0, 0, "Point %d: %.60s must be a finite number.", e->npoint, input);
+        return false;
+    }
+    for (int k = 0; k < v.model->ninput; k++) {
+        if (strcmp(v.model->sym[v.model->input_sym[k]].name, input) != 0) continue;
+        e->points[e->npoint - 1].x[k] = value;
+        e->points[e->npoint - 1].set[k] = true;
+        return true;
+    }
+    char names[120];
+    list_names(v.model, v.model->input_sym, v.model->ninput, names, sizeof names);
+    pe_diag_add(&e->errors, 0, 0, 0, "Point %d: %.60s is not an input of this model. Its inputs: %s.", e->npoint, input,
+                names[0] ? names : "none");
+    return false;
+}
+
+/* ---- fitting ------------------------------------------------------------------- */
+
+bool pe_engine_fit(PeEngine *e, double level, int starts, double seed) {
+    if (!(level > 0 && level < 1)) pe_diag_add(&e->errors, 0, 0, 0, "The level must be between 0 and 1, such as 0.95.");
+    if (starts < 1 || starts > 100) pe_diag_add(&e->errors, 0, 0, 0, "The number of starts must be from 1 to 100.");
+    if (!(seed >= 0 && seed <= 9007199254740992.0 && seed == floor(seed)))
+        pe_diag_add(&e->errors, 0, 0, 0, "The seed must be a whole number from 0 to 9007199254740992.");
+    if (any_error(e)) return false;
+    e->starts = starts;
+    e->seed = seed;
+    const char *why = "";
+    if (!pe_session_can_fit(e->s, &why)) {
+        pe_diag_add(&e->errors, 0, 0, 0, "%s", why);
+        return false;
+    }
+    pe_session_set_level(e->s, level);
+    const PeFitOptions o = {.starts = starts, .seed = (uint64_t)seed};
+    if (pe_session_fit(e->s, &o))
+        while (view(e).fit_status == PE_FIT_RUNNING) pe_session_tick(e->s, 1000);
+    if (view(e).params) return true;
+    pe_diag_add(&e->errors, 0, 0, 0, "%s", view(e).note);
+    return false;
+}
+
+/* ---- output -------------------------------------------------------------------- */
+
+typedef enum { FROM_MODEL, FROM_DATA, FROM_FILE, FROM_FIT } Source;
+
+static void message(PeJson *j, Source from, const char *text, const PeDiag *d) {
+    static const char *const names[] = {"model", "data", "data", "fit"};
+    pe_json_open(j, NULL, '{');
+    pe_json_str(j, "message", text);
+    pe_json_str(j, "source", names[from]);
+    if (d && d->line > 0 && from != FROM_FILE) pe_json_int(j, from == FROM_DATA ? "row" : "line", d->line);
+    if (d && d->col > 0 && from != FROM_FILE) pe_json_int(j, "column", d->col);
+    if (d && d->help) pe_json_str(j, "help", d->help);
+    pe_json_close(j, '}');
+}
+
+static void messages(PeJson *j, Source from, const PeDiags *d) {
+    for (int i = 0; i < d->n; i++) message(j, from, d->items[i].msg, &d->items[i]);
+    if (d->total <= d->n) return;
+    char more[60];
+    snprintf(more, sizeof more, "There are %d more messages like these.", d->total - d->n);
+    message(j, from, more, NULL);
+}
+
+static bool sound(const PeView *v) { return v->params && v->stats && v->stats->intervals_ok; }
+
+static const char *status_name(const PeEngine *e, const PeView *v) {
+    if (any_error(e) || !v->params) return "failed";
+    if (v->fit_status == PE_FIT_RANK_DEFICIENT || (v->stats && v->stats->rank < v->stats->nfree)) return "not_determined";
+    return v->fit_status == PE_FIT_CONVERGED ? "converged" : "not_converged";
+}
+
+/* Why there are no intervals, for the first warning. NULL when a warning of the fit says it already. */
+static const char *reason(const PeView *v) {
+    if (!v->params || sound(v)) return NULL;
+    if (v->fit_status != PE_FIT_CONVERGED && v->fit_status != PE_FIT_RANK_DEFICIENT) return v->note;
+    if (v->warnings->n) return NULL;
+    return v->stats && v->stats->why_not[0] ? v->stats->why_not : "Intervals could not be worked out.";
+}
+
+static void numbers_of(PeJson *j, const PeTable *t, int col) {
+    int n = 0, blank = 0;
+    double lo = NAN, hi = NAN;
+    for (int r = 0; r < t->nrow; r++) {
+        const PeCell *c = pe_table_cell(t, r, col);
+        blank += c->kind == PE_CELL_BLANK;
+        if (c->kind != PE_CELL_NUM) continue;
+        if (!n++) lo = hi = c->num;
+        if (c->num < lo) lo = c->num;
+        if (c->num > hi) hi = c->num;
+    }
+    pe_json_int(j, "numbers", n);
+    pe_json_int(j, "blanks", blank);
+    pe_json_int(j, "other", t->nrow - n - blank);
+    pe_json_num(j, "minimum", lo);
+    pe_json_num(j, "maximum", hi);
+}
+
+static const char *column_role(const PeModel *m, const char *name, int col) {
+    if (!strcmp(name, "run")) return "run";
+    if (!m) return "unknown";
+    if (m->weight_column == col) return "weight";
+    for (int i = 0; i < m->nsym; i++) {
+        if (m->sym[i].column != col) continue;
+        if (m->sym[i].role == PE_INPUT) return "input";
+        if (m->sym[i].is_output) return "output";
+    }
+    return "unused";
+}
+
+static void data_summary(PeJson *j, const PeView *v) {
+    const PeTable *t = v->table;
+    if (!t->nrow) {
+        pe_json_str(j, "data", NULL);
+        return;
+    }
+    pe_json_open(j, "data", '{');
+    pe_json_int(j, "rows", t->nrow);
+    pe_json_open(j, "runs", '[');
+    for (int r = 0; v->data && pe_table_column(t, "run") >= 0 && r < v->data->nrun; r++) pe_json_str(j, NULL, v->data->run_names[r]);
+    pe_json_close(j, ']');
+    int skipped = 0;
+    for (int q = 0; v->data && q < v->model->neq; q++) skipped += v->data->skipped[q];
+    pe_json_int(j, "skipped_measurements", skipped);
+    pe_json_open(j, "columns", '[');
+    for (int c = 0; c < t->ncol; c++) {
+        pe_json_open(j, NULL, '{');
+        pe_json_str(j, "name", t->names[c]);
+        pe_json_str(j, "role", column_role(v->model, t->names[c], c));
+        numbers_of(j, t, c);
+        pe_json_close(j, '}');
+    }
+    pe_json_close(j, ']');
+    pe_json_close(j, '}');
+}
+
+static void parameters(PeEngine *e, PeJson *j) {
+    pe_json_open(j, "parameters", '[');
+    for (int i = 0; view(e).model && i < pe_session_nparam(e->s); i++) {
+        const PeParamRow *r = pe_session_param(e->s, i);
+        pe_json_open(j, NULL, '{');
+        pe_json_str(j, "name", r->name);
+        pe_json_bool(j, "per_run", r->per_run);
+        pe_json_num(j, "start", r->start);
+        pe_json_num(j, "lower", r->lo);
+        pe_json_num(j, "upper", r->hi);
+        pe_json_close(j, '}');
+    }
+    pe_json_close(j, ']');
+}
+
+/* What every result begins with. Leaves the list of warnings open. */
+static void begin(PeEngine *e, PeJson *j, const PeView *v) {
+    j->n = 0;
+    j->failed = j->comma = false;
+    pe_json_open(j, NULL, '{');
+    pe_json_bool(j, "ok", !any_error(e));
+    pe_json_open(j, "errors", '[');
+    messages(j, FROM_MODEL, v->errors);
+    messages(j, FROM_FILE, &e->file_errors);
+    messages(j, FROM_DATA, v->data_errors);
+    messages(j, FROM_FIT, &e->errors);
+    pe_json_close(j, ']');
+    pe_json_open(j, "warnings", '[');
+    if (!any_error(e)) {
+        const char *why = reason(v);
+        if (why) message(j, FROM_FIT, why, NULL);
+        messages(j, FROM_FIT, v->warnings);
+    }
+    messages(j, FROM_FILE, &e->notes);
+    messages(j, FROM_MODEL, v->hints);
+}
+
+static void begin_rest(PeEngine *e, PeJson *j, const PeView *v) {
+    pe_json_close(j, ']');
+    pe_json_str(j, "engine_version", pe_engine_version());
+    pe_json_str(j, "model", pe_session_text(e->s));
+    data_summary(j, v);
+    parameters(e, j);
+}
+
+static const char *finish(PeJson *j) {
+    pe_json_close(j, '}');
+    return j->failed ? NULL : j->s;
+}
+
+const char *pe_engine_check_json(PeEngine *e) {
+    PeJson *j = &e->json;
+    const PeView v = view(e);
+    const PeModel *m = v.model;
+    begin(e, j, &v);
+    if (m && !e->have_files)
+        message(j, FROM_DATA, "No data was given, so names that are data columns are listed as parameters.", NULL);
+    begin_rest(e, j, &v);
+    pe_json_open(j, "inputs", '[');
+    for (int i = 0; m && i < m->ninput; i++) pe_json_str(j, NULL, m->sym[m->input_sym[i]].name);
+    pe_json_close(j, ']');
+    for (int measured = 1; measured >= 0; measured--) {
+        pe_json_open(j, measured ? "outputs" : "sub_equations", '[');
+        for (int i = 0; m && i < m->neq; i++)
+            if (m->sym[m->eq_sym[i]].is_output == (measured == 1)) pe_json_str(j, NULL, m->sym[m->eq_sym[i]].name);
+        pe_json_close(j, ']');
+    }
+    pe_json_open(j, "fixed", '[');
+    for (int i = 0; m && i < m->nsym; i++) {
+        if (m->sym[i].role != PE_FIXED) continue;
+        pe_json_open(j, NULL, '{');
+        pe_json_str(j, "name", m->sym[i].name);
+        pe_json_num(j, "value", m->sym[i].fixed);
+        pe_json_close(j, '}');
+    }
+    pe_json_close(j, ']');
+    const char *why = "";
+    const bool ready = pe_session_can_fit(e->s, &why) && !any_error(e);
+    pe_json_bool(j, "ready", ready);
+    pe_json_str(j, "why_not", ready ? NULL : why[0] ? why : "Correct the errors first.");
+    return finish(j);
+}
+
+static void estimates(PeJson *j, const PeView *v) {
+    const PeProblem p = {v->model, v->tape, v->data};
+    pe_json_open(j, "estimates", '[');
+    for (int i = 0; i < pe_problem_nfree(&p); i++) {
+        int run;
+        const int slot = pe_problem_slot(&p, i, &run);
+        pe_json_open(j, NULL, '{');
+        pe_json_str(j, "name", v->model->sym[v->model->param_sym[slot]].name);
+        pe_json_str(j, "run", run < 0 ? NULL : v->data->run_names[run]);
+        pe_json_num(j, "value", v->params[i]);
+        if (sound(v)) {
+            pe_json_num(j, "standard_error", v->stats->se[i]);
+            pe_json_num(j, "lower", v->stats->lo[i]);
+            pe_json_num(j, "upper", v->stats->hi[i]);
+        }
+        pe_json_close(j, '}');
+    }
+    pe_json_close(j, ']');
+}
+
+/* How the fit went. Without a result only the status and the reason. */
+static bool outcome(PeEngine *e, PeJson *j, const PeView *v, const char *status) {
+    char text[400];
+    const bool failed = !strcmp(status, "failed");
+    const char *why = reason(v);
+    if (!why) why = v->warnings->n ? v->warnings->items[0].msg : "";
+    if (failed) snprintf(text, sizeof text, "Failed: there is no result. See the errors.");
+    else if (!strcmp(status, "not_determined")) snprintf(text, sizeof text, "Not determined: %s No intervals are given.", why);
+    else if (!strcmp(status, "not_converged")) snprintf(text, sizeof text, "Not converged: %s No intervals are given.", why);
+    else if (!sound(v)) snprintf(text, sizeof text, "Converged, but without intervals: %s", why);
+    else snprintf(text, sizeof text, "%s", v->note);
+    pe_json_str(j, "status", status);
+    pe_json_str(j, "summary", text);
+    pe_json_num(j, "level", v->level);
+    pe_json_int(j, "starts", e->starts);
+    pe_json_num(j, "seed", e->seed);
+    if (failed) return false;
+    estimates(j, v);
+    return true;
+}
+
+const char *pe_engine_fit_json(PeEngine *e) {
+    PeJson *j = &e->json;
+    const PeView v = view(e);
+    begin(e, j, &v);
+    begin_rest(e, j, &v);
+    if (outcome(e, j, &v, status_name(e, &v))) {
+        pe_json_num(j, "sum_of_squares", v.sse);
+        pe_json_int(j, "iterations", v.iterations);
+        if (v.stats) {
+            pe_json_num(j, "degrees_of_freedom", v.stats->df);
+            pe_json_num(j, "residual_sd", sqrt(v.stats->s2));
+        }
+        if (sound(&v)) {
+            const int n = v.stats->nfree;
+            pe_json_open(j, "correlation", '['); /* rows and columns in the order of the estimates */
+            for (int a = 0; a < n; a++) {
+                pe_json_open(j, NULL, '[');
+                for (int b = 0; b < n; b++) pe_json_num(j, NULL, v.stats->corr[a * n + b]);
+                pe_json_close(j, ']');
+            }
+            pe_json_close(j, ']');
+        }
+    }
+    return finish(j);
+}
+
+static void limits(PeJson *j, const char *lower, const char *upper, double value, double half) {
+    if (!isfinite(half)) return;
+    pe_json_num(j, lower, value - half);
+    pe_json_num(j, upper, value + half);
+}
+
+const char *pe_engine_predict_json(PeEngine *e) {
+    PeJson *j = &e->json;
+    const PeView v = view(e);
+    const PeModel *m = v.model;
+    for (int i = 0; i < e->npoint && m; i++)
+        for (int k = 0; k < m->ninput; k++)
+            if (!e->points[i].set[k] && !e->errors.total)
+                pe_diag_add(&e->errors, 0, 0, 0, "Point %d needs a value for %s.", i + 1, m->sym[m->input_sym[k]].name);
+    if (!e->npoint && !any_error(e)) pe_diag_add(&e->errors, 0, 0, 0, "Give at least one point to predict at.");
+
+    const char *status = status_name(e, &v);
+    const bool good = strcmp(status, "failed") != 0;
+    const size_t neq = m ? (size_t)m->neq : 0, cells = good ? (size_t)e->npoint * neq : 0;
+    double *y = malloc((3 * cells + 1) * sizeof *y), *ci = y + cells, *pi = ci + cells;
+    if (!y) return NULL;
+    bool computed = good;
+    const PeProblem p = {m, v.tape, v.data};
+    for (size_t c = 0; c < cells && computed; c++) {
+        const Point *at = &e->points[c / neq];
+        const PeBandRequest r = {(int)(c % neq), -1, at->run, at->x, 0, 0, 1};
+        computed = pe_band(&p, v.params, sound(&v) ? v.stats : NULL, v.level, &r, NULL, y + c, ci + c, pi + c, NULL);
+    }
+    if (good && !computed) {
+        free(y);
+        return NULL;
+    }
+
+    begin(e, j, &v);
+    int gaps = 0;
+    for (size_t c = 0; c < cells; c++) {
+        if (isfinite(y[c]) || gaps++ >= 20) continue;
+        char text[160];
+        snprintf(text, sizeof text, "%s has no finite value at point %d.", m->sym[m->eq_sym[c % neq]].name, (int)(c / neq) + 1);
+        message(j, FROM_FIT, text, NULL);
+    }
+    if (gaps > 20) message(j, FROM_FIT, "More points have no finite value; their values are null.", NULL);
+    if (good && sound(&v) && m->weight_column >= 0)
+        message(j, FROM_FIT, "Prediction limits are for a new measurement of weight 1.", NULL);
+    begin_rest(e, j, &v);
+    outcome(e, j, &v, status);
+    pe_json_open(j, "predictions", '[');
+    for (size_t c = 0; c < cells; c++) {
+        const Point *at = &e->points[c / neq];
+        const PeSymbol *q = &m->sym[m->eq_sym[c % neq]];
+        if (c % neq == 0) {
+            pe_json_open(j, NULL, '{');
+            pe_json_open(j, "inputs", '{');
+            for (int k = 0; k < m->ninput; k++) pe_json_num(j, m->sym[m->input_sym[k]].name, at->x[k]);
+            pe_json_close(j, '}');
+            pe_json_str(j, "run", per_run(m) ? v.data->run_names[at->run] : NULL);
+            pe_json_open(j, "equations", '[');
+        }
+        pe_json_open(j, NULL, '{');
+        pe_json_str(j, "equation", q->name);
+        pe_json_bool(j, "measured", q->is_output);
+        pe_json_num(j, "value", y[c]);
+        limits(j, "confidence_lower", "confidence_upper", y[c], ci[c]);
+        limits(j, "prediction_lower", "prediction_upper", y[c], pi[c]);
+        pe_json_close(j, '}');
+        if (c % neq == neq - 1) {
+            pe_json_close(j, ']');
+            pe_json_close(j, '}');
+        }
+    }
+    pe_json_close(j, ']');
+    free(y);
+    return finish(j);
+}
+
+const PeSession *pe_engine_session(const PeEngine *e) { return e->s; }
+
+const char *pe_engine_help(const char *topic) {
+    if (!strcmp(topic, "data-format")) return (const char *)pe_help_data_format;
+    if (!strcmp(topic, "model-language")) return (const char *)pe_help_model_language;
+    return NULL;
+}
+
+const char *pe_engine_version(void) { return PE_VERSION; }

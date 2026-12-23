@@ -98,9 +98,10 @@ target_link_libraries(pe_session PUBLIC pe_core PRIVATE pe_sym)
 pe_set_warnings(pe_session)
 
 # ---- engine: the session behind a few plain functions, for programs ----------
-add_library(pe_engine STATIC src/engine/json.c)
+add_library(pe_engine STATIC src/engine/json.c src/engine/engine.c)
 set_target_properties(pe_engine PROPERTIES C_STANDARD 99)
 target_link_libraries(pe_engine PUBLIC pe_session)
+target_compile_definitions(pe_engine PRIVATE PE_VERSION="${PROJECT_VERSION}")
 pe_set_warnings(pe_engine)
 
 # ---- window: cimgui, cimplot, SDL3 and OpenGL -------------------------------

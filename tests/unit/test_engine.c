@@ -1,0 +1,415 @@
+#include "engine/engine.h"
+#include "core/helptext.h"
+#include "suites.h"
+#include "unity.h"
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static const char *LINE = "x,y\n1,3.1\n2,4.9\n3,7.2\n4,8.8\n5,11.1\n";
+
+static void add_file(PeEngine *e, const char *csv) { pe_engine_file(e, "data.csv", csv, strlen(csv)); }
+static PeEngine *setup(const char *model, const char *csv) {
+    PeEngine *e = pe_engine_new();
+    pe_engine_model(e, model);
+    if (csv) {
+        add_file(e, csv);
+        pe_engine_load(e, 0, false, false);
+    }
+    return e;
+}
+static void start(PeEngine *e, const char *name, double v) { TEST_ASSERT_TRUE_MESSAGE(pe_engine_param(e, name, v, NAN, NAN), name); }
+static PeEngine *line(void) {
+    PeEngine *e = setup("y = a*x + b", LINE);
+    start(e, "a", 1);
+    start(e, "b", 0);
+    return e;
+}
+static bool fit(PeEngine *e) { return pe_engine_fit(e, 0.95, 1, 1); }
+static void has(const char *json, const char *text) {
+    char msg[1200];
+    snprintf(msg, sizeof msg, "%s not in %.1000s", text, json);
+    TEST_ASSERT_NOT_NULL_MESSAGE(strstr(json, text), msg);
+}
+static void lacks(const char *json, const char *text) { TEST_ASSERT_NULL_MESSAGE(strstr(json, text), json); }
+/* The number after the nth "key": that follows section; NaN for null. */
+static double number(const char *json, const char *section, const char *key, int nth) {
+    char find[80];
+    snprintf(find, sizeof find, "\"%s\":", key);
+    const char *s = strstr(json, section);
+    TEST_ASSERT_NOT_NULL_MESSAGE(s, section);
+    for (int i = 0; i <= nth; i++) {
+        s = strstr(s, find);
+        TEST_ASSERT_NOT_NULL_MESSAGE(s, find);
+        s += strlen(find);
+    }
+    return *s == 'n' ? NAN : strtod(s, NULL);
+}
+/* The first entry of a list of messages contains text. */
+static void first(const char *json, const char *list, const char *text) {
+    char find[40], msg[400] = "";
+    snprintf(find, sizeof find, "\"%s\":[{\"message\":\"", list);
+    const char *s = strstr(json, find);
+    TEST_ASSERT_NOT_NULL_MESSAGE(s, json);
+    s += strlen(find);
+    snprintf(msg, sizeof msg, "%.*s", (int)strcspn(s, "}"), s);
+    TEST_ASSERT_NOT_NULL_MESSAGE(strstr(msg, text), msg);
+}
+
+/* ---- checking ---- */
+
+static void test_engine_check_lists_roles(void) {
+    PeEngine *e = setup("y = a*exp(-k*x) + c\nk = k0*z\nfixed c = 2\nper_run a", "run,x,z,y,note\nA,0,1,5,hi\nA,1,1,,\nB,2,3,4,\n");
+    pe_engine_param(e, "a", 5, 0, NAN);
+    const char *j = pe_engine_check_json(e);
+    has(j, "\"ok\":true,\"errors\":[]");
+    has(j, "\"inputs\":[\"x\",\"z\"]");
+    has(j, "\"outputs\":[\"y\"],\"sub_equations\":[\"k\"],\"fixed\":[{\"name\":\"c\",\"value\":2}]");
+    has(j, "{\"name\":\"a\",\"per_run\":true,\"start\":5,\"lower\":0,\"upper\":null}");
+    has(j, "{\"name\":\"k0\",\"per_run\":false,\"start\":null,\"lower\":null,\"upper\":null}");
+    has(j, "\"ready\":false,\"why_not\":\"Set a start value for k0.\"");
+    has(j, "\"rows\":3,\"runs\":[\"A\",\"B\"],\"skipped_measurements\":1");
+    has(j, "{\"name\":\"y\",\"role\":\"output\",\"numbers\":2,\"blanks\":1,\"other\":0,\"minimum\":4,\"maximum\":5}");
+    has(j, "{\"name\":\"note\",\"role\":\"unused\",\"numbers\":0,\"blanks\":2,\"other\":1,\"minimum\":null,\"maximum\":null}");
+    has(j, "{\"name\":\"run\",\"role\":\"run\"");
+    start(e, "k0", 1);
+    has(pe_engine_check_json(e), "\"ready\":true,\"why_not\":null");
+    pe_engine_free(e);
+
+    e = setup("y = a*x\nobjective least_squares weights w", "x,y,w\n1,2,1\n2,4,1\n");
+    has(pe_engine_check_json(e), "{\"name\":\"w\",\"role\":\"weight\"");
+    pe_engine_free(e);
+}
+
+static void test_engine_check_without_data(void) {
+    PeEngine *e = setup("y = a*x", NULL);
+    const char *j = pe_engine_check_json(e);
+    has(j, "\"ok\":true");
+    has(j, "\"data\":null");
+    first(j, "warnings", "columns");
+    pe_engine_free(e);
+}
+
+static void test_engine_errors_are_located(void) {
+    PeEngine *e = setup("y = a*x + b\nb = 2 +* c", LINE);
+    const char *j = pe_engine_check_json(e);
+    has(j, "\"ok\":false");
+    has(j, "\"source\":\"model\",\"line\":2,\"column\":");
+    lacks(j, "\"message\":\"Correct the model first."); /* it says nothing new */
+    TEST_ASSERT_FALSE(fit(e));
+    j = pe_engine_fit_json(e);
+    has(j, "\"status\":\"failed\"");
+    has(j, "\"line\":2");
+    pe_engine_free(e);
+
+    e = setup("y = a*x", "x,y\n1,2\n2,oops\n");
+    j = pe_engine_check_json(e);
+    first(j, "errors", "data.csv line 3, column y");
+    has(j, "\"source\":\"data\",\"row\":2,\"column\":2,\"help\":\"numbers\"");
+    pe_engine_free(e);
+
+    e = setup("y = a*x", "x,y\n1,2,3\n"); /* refused before it becomes a table */
+    j = pe_engine_check_json(e);
+    has(j, "\"ok\":false");
+    first(j, "errors", "data.csv");
+    has(j, "\"data\":null");
+    pe_engine_free(e);
+}
+
+static void test_engine_unknown_parameter(void) {
+    PeEngine *e = setup("y = Vmax*x/(Km + x)", LINE);
+    start(e, "Km", 1);
+    start(e, "Vmax", 1);
+    TEST_ASSERT_FALSE(pe_engine_param(e, "Vmx", 1, NAN, NAN));
+    const char *j = pe_engine_check_json(e);
+    first(j, "errors", "Vmx");
+    first(j, "errors", "Vmax");
+    first(j, "errors", "Km");
+    TEST_ASSERT_FALSE(fit(e));
+    j = pe_engine_fit_json(e);
+    has(j, "\"status\":\"failed\"");
+    lacks(j, "\"value\":");
+    pe_engine_free(e);
+}
+
+static void test_engine_notes_become_warnings(void) {
+    PeEngine *e = setup("y = a*x", "x;y\n1,5;3\n2,5;5\n");
+    const char *j = pe_engine_check_json(e);
+    has(j, "\"help\":\"decimal-commas\"");
+    first(j, "warnings", "values like 1,5");
+    pe_engine_free(e);
+
+    e = pe_engine_new();
+    pe_engine_model(e, "y = a*x");
+    add_file(e, "x;y\n1,5;3\n2,5;5\n");
+    TEST_ASSERT_TRUE(pe_engine_load(e, 0, true, false));
+    j = pe_engine_check_json(e);
+    has(j, "\"ok\":true");
+    has(j, "\"minimum\":1.5,\"maximum\":2.5");
+    pe_engine_free(e);
+
+    e = setup("y = a*x", "1,2\n2,4\n3,6\n");
+    first(pe_engine_check_json(e), "warnings", "looks like data");
+    pe_engine_free(e);
+    e = setup("y = a*x", "x,y\n1,2\n,\n3,6\n");
+    first(pe_engine_check_json(e), "warnings", "1 empty row");
+    pe_engine_free(e);
+}
+
+/* ---- fitting ---- */
+
+static void test_engine_equals_the_app(void) {
+    PeSession *s = pe_session_new();
+    for (int i = 0; i < pe_example_count(); i++) {
+        TEST_ASSERT_TRUE(pe_session_load_example(s, i));
+        char *csv = NULL;
+        size_t n = 0, cap = 0;
+        PeView v;
+        pe_session_view(s, &v);
+        for (int r = -1; r < v.table->nrow; r++) /* the table as a file again */
+            for (int c = 0; c < v.table->ncol; c++) {
+                const char *cell = r < 0 ? v.table->names[c] : pe_table_text(v.table, r, c);
+                if (n + strlen(cell) + 3 > cap) TEST_ASSERT_NOT_NULL(csv = realloc(csv, cap = (cap + strlen(cell) + 100) * 2));
+                n += (size_t)sprintf(csv + n, "%s%c", cell, c + 1 < v.table->ncol ? ',' : '\n');
+            }
+        PeEngine *e = setup(pe_session_text(s), csv);
+        free(csv);
+        for (int k = 0; k < pe_session_nparam(s); k++) {
+            const PeParamRow *r = pe_session_param(s, k);
+            TEST_ASSERT_TRUE(pe_engine_param(e, r->name, r->start, r->lo, r->hi));
+        }
+        TEST_ASSERT_TRUE(pe_session_fit(s, NULL));
+        while (pe_session_view(s, &v), v.fit_status == PE_FIT_RUNNING) pe_session_tick(s, 100);
+        TEST_ASSERT_TRUE(fit(e));
+        const char *j = pe_engine_fit_json(e);
+        has(j, "\"status\":\"converged\"");
+        has(j, "\"summary\":\"Converged");
+        for (int k = 0; k < v.stats->nfree; k++) {
+            TEST_ASSERT_TRUE(number(j, "\"estimates\":", "value", k) == v.params[k]);
+            TEST_ASSERT_TRUE(number(j, "\"estimates\":", "standard_error", k) == v.stats->se[k]);
+            TEST_ASSERT_TRUE(number(j, "\"estimates\":", "lower", k) == v.stats->lo[k]);
+            TEST_ASSERT_TRUE(number(j, "\"estimates\":", "upper", k) == v.stats->hi[k]);
+        }
+        TEST_ASSERT_TRUE(number(j, "{", "sum_of_squares", 0) == v.sse);
+        TEST_ASSERT_TRUE(number(j, "{", "degrees_of_freedom", 0) == v.stats->df);
+        TEST_ASSERT_TRUE(number(j, "{", "residual_sd", 0) == sqrt(v.stats->s2));
+        TEST_ASSERT_EQUAL_INT(v.iterations, (int)number(j, "{", "iterations", 0));
+        const char *corr = strstr(j, "\"correlation\":[[");
+        TEST_ASSERT_NOT_NULL(corr);
+        TEST_ASSERT_TRUE(strtod(corr + 16, NULL) == 1);
+        has(j, "\"level\":0.94999999999999996,\"starts\":1,\"seed\":1");
+        has(j, "\"engine_version\":\"0.1.0\"");
+        has(j, "\"model\":\"");
+        pe_engine_free(e);
+    }
+    pe_session_free(s);
+}
+
+static void test_engine_unsound_fits_have_no_intervals(void) {
+    PeEngine *e = setup("y = a*b*x", LINE);
+    start(e, "a", 1);
+    start(e, "b", 1);
+    TEST_ASSERT_TRUE(fit(e));
+    const char *j = pe_engine_fit_json(e);
+    has(j, "\"status\":\"not_determined\"");
+    has(j, "\"summary\":\"Not determined");
+    first(j, "warnings", "a and b");
+    lacks(j, "standard_error");
+    lacks(j, "correlation\":[");
+    pe_engine_free(e);
+
+    e = setup("y = a*(1 - exp(-k*x))", "x,y\n1,1\n2,1.8\n3,2.5\n4,3.1\n5,3.6\n");
+    start(e, "a", 1);
+    start(e, "k", 100); /* so large that the curve is flat */
+    TEST_ASSERT_TRUE(fit(e));
+    j = pe_engine_fit_json(e);
+    has(j, "\"summary\":\"Not determined");
+    first(j, "warnings", "k has no effect");
+    lacks(j, "standard_error");
+    pe_engine_free(e);
+
+    e = setup("y = a*(1 - exp(-k*x))", "x,y\n1,1\n2,2\n3,3\n4,4\n5,5\n"); /* a grows without end */
+    start(e, "a", 1);
+    start(e, "k", 1);
+    TEST_ASSERT_TRUE(fit(e));
+    j = pe_engine_fit_json(e);
+    has(j, "\"status\":\"not_converged\"");
+    has(j, "\"summary\":\"Not converged");
+    first(j, "warnings", "without settling");
+    lacks(j, "standard_error");
+    lacks(j, "correlation\":[");
+    pe_engine_free(e);
+
+    e = setup("y = a*x + b", LINE);
+    pe_engine_param(e, "a", 1, 0, 1.5);
+    start(e, "b", 0);
+    TEST_ASSERT_TRUE(fit(e));
+    j = pe_engine_fit_json(e);
+    has(j, "\"summary\":\"Converged, but without intervals");
+    first(j, "warnings", "a is at its upper bound");
+    lacks(j, "standard_error");
+    lacks(j, "\"upper\":1.5,\"value\"");
+    pe_engine_free(e);
+}
+
+static void test_engine_fit_options(void) {
+    PeEngine *e = line();
+    TEST_ASSERT_FALSE(pe_engine_fit(e, 95, 1, 1));
+    first(pe_engine_fit_json(e), "errors", "level");
+    pe_engine_free(e);
+    e = line();
+    TEST_ASSERT_FALSE(pe_engine_fit(e, 0.95, 101, 1));
+    pe_engine_free(e);
+    e = line();
+    TEST_ASSERT_FALSE(pe_engine_fit(e, 0.95, 1, 1.5));
+    pe_engine_free(e);
+    e = line();
+    TEST_ASSERT_FALSE(pe_engine_fit(e, 0.95, 5, 1)); /* several starts need bounds */
+    first(pe_engine_fit_json(e), "errors", "bounds");
+    pe_engine_free(e);
+    e = setup("y = a*x + b", LINE);
+    start(e, "a", 1);
+    TEST_ASSERT_FALSE(fit(e));
+    first(pe_engine_fit_json(e), "errors", "Set a start value for b.");
+    pe_engine_free(e);
+}
+
+/* ---- predicting ---- */
+
+static void test_engine_predicts_the_textbook_line(void) {
+    PeEngine *e = line();
+    const double at[] = {1, 2, 3, 4, 5, 7.5}, y[] = {3.1, 4.9, 7.2, 8.8, 11.1};
+    for (int i = 0; i < 6; i++) {
+        TEST_ASSERT_TRUE(pe_engine_point(e, NULL));
+        TEST_ASSERT_TRUE(pe_engine_point_value(e, "x", at[i]));
+    }
+    TEST_ASSERT_TRUE(fit(e));
+    const char *j = pe_engine_predict_json(e);
+    double ym = 0, sxy = 0, sse = 0;
+    for (int i = 0; i < 5; i++) ym += y[i] / 5;
+    for (int i = 0; i < 5; i++) sxy += (at[i] - 3) * y[i];
+    const double a = sxy / 10, b = ym - 3 * a, t = 3.182446305284263; /* 97.5% point, 3 degrees of freedom */
+    for (int i = 0; i < 5; i++) sse += (y[i] - a * at[i] - b) * (y[i] - a * at[i] - b);
+    for (int i = 0; i < 6; i++) {
+        const double value = a * at[i] + b, lever = 0.2 + (at[i] - 3) * (at[i] - 3) / 10, s = sqrt(sse / 3);
+        const char *p = "\"predictions\":";
+        TEST_ASSERT_DOUBLE_WITHIN(1e-9, value, number(j, p, "value", i));
+        TEST_ASSERT_DOUBLE_WITHIN(1e-9, value - t * s * sqrt(lever), number(j, p, "confidence_lower", i));
+        TEST_ASSERT_DOUBLE_WITHIN(1e-9, value + t * s * sqrt(lever), number(j, p, "confidence_upper", i));
+        TEST_ASSERT_DOUBLE_WITHIN(1e-9, value - t * s * sqrt(1 + lever), number(j, p, "prediction_lower", i));
+        TEST_ASSERT_DOUBLE_WITHIN(1e-9, value + t * s * sqrt(1 + lever), number(j, p, "prediction_upper", i));
+    }
+    pe_engine_free(e);
+}
+
+static const char *RUNS = "run,x,y,w\nA,0,5,1\nA,1,3,2\nA,2,2,1\nB,0,8,1\nB,1,5,2\nB,2,3,1\n";
+static PeEngine *runs(void) {
+    PeEngine *e = setup("y = a*g\ng = exp(-k*x)\nper_run a\nobjective least_squares weights w", RUNS);
+    start(e, "a", 5);
+    start(e, "k", 0.5);
+    return e;
+}
+
+static void test_engine_predicts_each_run(void) {
+    PeEngine *e = runs();
+    for (int r = 0; r < 6; r++) {
+        TEST_ASSERT_TRUE(pe_engine_point(e, r < 3 ? "A" : "B"));
+        TEST_ASSERT_TRUE(pe_engine_point_value(e, "x", r % 3));
+    }
+    TEST_ASSERT_TRUE(fit(e));
+    const char *j = pe_engine_predict_json(e);
+    PeView v;
+    pe_session_view(pe_engine_session(e), &v);
+    const PeProblem p = {v.model, v.tape, v.data};
+    double yhat[6], *work = malloc(pe_predict_work(&p) * sizeof *work);
+    TEST_ASSERT_TRUE(pe_predict(&p, v.params, yhat, NULL, work, NULL));
+    free(work);
+    const char *s = strstr(j, "\"predictions\":");
+    for (int i = 0; i < 6; i++) {
+        s = strstr(s + 1, "{\"equation\":\"y\"");
+        TEST_ASSERT_NOT_NULL(s);
+        TEST_ASSERT_DOUBLE_WITHIN(1e-12 * yhat[i], yhat[i], number(s, "{", "value", 0));
+        has(s, "prediction_lower");
+    }
+    s = strstr(j, "{\"equation\":\"g\"");
+    TEST_ASSERT_NOT_NULL(s);
+    char one[400];
+    snprintf(one, sizeof one, "%.*s", (int)strcspn(s, "}"), s);
+    has(one, "confidence_lower");
+    lacks(one, "prediction_lower"); /* it is not measured */
+    has(j, "\"inputs\":{\"x\":2},\"run\":\"B\"");
+    has(j, "weight 1");
+    pe_engine_free(e);
+}
+
+static void refuse_point(const char *run, const char *input, const char *fragment) {
+    PeEngine *e = runs();
+    if (pe_engine_point(e, run) && input) pe_engine_point_value(e, input, 1);
+    fit(e);
+    const char *j = pe_engine_predict_json(e);
+    has(j, "\"ok\":false");
+    first(j, "errors", fragment);
+    has(j, "\"predictions\":[]");
+    pe_engine_free(e);
+}
+
+static void test_engine_refuses_bad_points(void) {
+    refuse_point("A", NULL, "needs a value for x");
+    refuse_point("A", "z", "z is not an input");
+    refuse_point("C", "x", "no run named C");
+    refuse_point(NULL, "x", "needs a run");
+    PeEngine *e = line();
+    pe_engine_point(e, NULL);
+    TEST_ASSERT_FALSE(pe_engine_point_value(e, "x", NAN));
+    first(pe_engine_predict_json(e), "errors", "finite");
+    pe_engine_free(e);
+}
+
+static void test_engine_unsound_predictions_have_no_limits(void) {
+    PeEngine *e = setup("y = a*b*x", LINE);
+    start(e, "a", 1);
+    start(e, "b", 1);
+    pe_engine_point(e, NULL);
+    pe_engine_point_value(e, "x", 2);
+    TEST_ASSERT_TRUE(fit(e));
+    const char *j = pe_engine_predict_json(e);
+    TEST_ASSERT_TRUE(isfinite(number(j, "\"predictions\":", "value", 0)));
+    has(j, "\"summary\":\"Not determined");
+    lacks(j, "confidence_lower");
+    lacks(j, "prediction_lower");
+    pe_engine_free(e);
+
+    e = setup("y = a + b*log(x)", LINE); /* no value there */
+    start(e, "a", 1);
+    start(e, "b", 1);
+    pe_engine_point(e, NULL);
+    pe_engine_point_value(e, "x", -1);
+    TEST_ASSERT_TRUE(fit(e));
+    j = pe_engine_predict_json(e);
+    TEST_ASSERT_TRUE(isnan(number(j, "\"predictions\":", "value", 0)));
+    first(j, "warnings", "y has no finite value at point 1");
+    pe_engine_free(e);
+}
+
+static void test_engine_help(void) {
+    TEST_ASSERT_EQUAL_STRING((const char *)pe_help_data_format, pe_engine_help("data-format"));
+    TEST_ASSERT_EQUAL_STRING((const char *)pe_help_model_language, pe_engine_help("model-language"));
+    TEST_ASSERT_NULL(pe_engine_help("else"));
+}
+
+void suite_engine(void) {
+    RUN_TEST(test_engine_check_lists_roles);
+    RUN_TEST(test_engine_check_without_data);
+    RUN_TEST(test_engine_errors_are_located);
+    RUN_TEST(test_engine_unknown_parameter);
+    RUN_TEST(test_engine_notes_become_warnings);
+    RUN_TEST(test_engine_equals_the_app);
+    RUN_TEST(test_engine_unsound_fits_have_no_intervals);
+    RUN_TEST(test_engine_fit_options);
+    RUN_TEST(test_engine_predicts_the_textbook_line);
+    RUN_TEST(test_engine_predicts_each_run);
+    RUN_TEST(test_engine_refuses_bad_points);
+    RUN_TEST(test_engine_unsound_predictions_have_no_limits);
+    RUN_TEST(test_engine_help);
+}
