@@ -19,4 +19,5 @@ void suite_highlight(void);
 void suite_help(void);
 void suite_import(void);
 void suite_plotdata(void);
+void suite_json(void);
 #endif

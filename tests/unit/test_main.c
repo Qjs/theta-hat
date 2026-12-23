@@ -24,5 +24,6 @@ int main(void) {
     suite_help();
     suite_import();
     suite_plotdata();
+    suite_json();
     return UNITY_END();
 }
