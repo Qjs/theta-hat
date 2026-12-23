@@ -219,25 +219,28 @@ Checks happen at two points, because a file can be well formed and still not sui
 - Data loading follows section 5. Projects save as one JSON file with model text, data, starts, bounds, seed and settings. Results export as CSV.
 - An Examples menu lists the bundled examples. Synthetic data is labelled as such.
 
-## 8a. Agent access through MCP (proposed)
+## 8a. Agent access through MCP
 
-An engineer working with an AI agent can have it send data and an equation and get back text, numbers and a graph, using the same engine as the app.
+An engineer working with an AI agent can have it send data and an equation and get back text, numbers and a graph, using the same engine as the app. Chosen as the next stage on 2026-12-23.
 
-- A local MCP server over standard input and output. A thin Node wrapper loads the headless engine as WASM, so the maths keeps the same sandbox as in the browser. **(call)**
+- A local MCP server over standard input and output. A thin Node program loads the headless engine as WASM, so the maths keeps the same sandbox as in the browser. **(call)**
+- **No npm packages at run time.** The protocol part needed here is small, and a plain `node server.mjs` has nothing to install or update. The official MCP client is used in tests only, to prove compatibility. **(call)**
+- **Old and new clients.** Revision 2026-07-28 dropped the opening handshake and made every request independent. The server speaks that revision and the handshake of 2025-11-25 and 2025-06-18.
 - **Tools:**
 
 | Tool | Takes | Returns |
 |---|---|---|
 | `describe_format` | Topic | The app's own help on data and model syntax |
-| `check_model` | Model, optional data | Roles of each name, missing starts, located errors |
+| `check_model` | Model, optional data | Roles of each name, missing starts, located errors, what was read from the data |
 | `fit_model` | Model, data, starts, bounds, level | Status, estimates, intervals, correlations, warnings |
-| `predict` | Model, data, estimates, new inputs | Predictions with confidence and prediction intervals |
-| `plot` | As `fit_model`, plus plot type and axes | PNG graph and a short text description |
+| `predict` | As `fit_model`, plus new input values | Predictions with confidence and prediction intervals |
+| `plot` | As `fit_model`, plus plot type and axes | PNG graph, drawn by the app's own plotting code, and a short text description |
 
-- **Data** is inline CSV for small sets or a file path for larger ones. Paths are better: an agent retyping a long table can alter digits. The server reads only inside folders named when it is started, and returns the row count and column ranges it read so mistakes show.
+- `predict` and `plot` fit again from the given starts, because calls share no state and an interval needs the data as well as the estimates. Passing earlier estimates as starts makes that immediate. **(call)**
+- **Data** is inline CSV for small sets or a file path for larger ones. Paths are better: an agent retyping a long table can alter digits. The server reads only inside folders named when it is started. With none named, it accepts inline data only. It returns the row count and column ranges it read so mistakes show. The protocol's own "roots" feature is deprecated and was never an access control, so it is not used.
 - Results come as readable text and as structured values. An unconverged or unidentifiable fit returns its warning first and leaves out intervals, so an agent cannot report them as sound.
 - Each result includes the model, options, seed and engine version. Once project files exist, a fit can also be saved as one, for a person to open and check in the app.
-- Calls are independent: no state is kept between them. Time and size limits are enforced, and nothing is sent over the network by the server. Whatever the agent sends or receives is still visible to the agent's own provider; the documentation says so.
+- Calls are independent: no state is kept between them. Each runs in its own worker with its own memory, which is discarded when it ends, times out or is cancelled. Nothing is sent over the network and no file is written. Whatever the agent sends or receives is still visible to the agent's own provider; the documentation says so.
 
 ## 9. Verification
 
@@ -257,7 +260,7 @@ An engineer working with an AI agent can have it send data and an equation and g
 Each stage ships something usable and gets its own implementation plan.
 
 1. **Algebraic models in the browser.** Build system, app shell, editor, algebraic models, multi-column data, least squares, identifiability, sensitivities, linearized intervals. *Done when* all four stage 1 examples and a model typed from scratch fit end to end in a browser with no model-specific code, chosen NIST problems pass, and redundant parameters are diagnosed.
-1b. **MCP server (proposed).** The tools in section 8a for algebraic models. Later stages extend the same tools. *Done when* an MCP client can check, fit, predict and plot a typed model from a CSV file.
+1b. **MCP server.** The tools in section 8a for algebraic models. Later stages extend the same tools. *Done when* an MCP client can check, fit, predict and plot a typed model from a CSV file.
 2. **Bootstrap.** Workers, all resampling methods that apply to least squares, prediction bands, project files. *Done when* coverage tests pass, results match for one and several workers, and the UI stays responsive.
 3. **Likelihood.** Built-in and custom objectives, censored values, parametric bootstrap. *Done when* fitting censored data by `normal` recovers known parameters more accurately in simulation than dropping them.
 4. **ODE models.** CVODES, several states, time-varying inputs, joint fits. *Done when* the ODE examples match their closed forms, and runs with constant and time-varying inputs fit together.
