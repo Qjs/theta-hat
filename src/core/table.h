@@ -21,7 +21,8 @@ typedef struct {
 } PeTable;
 
 typedef struct {
-    bool append; /* add to the existing rows instead of replacing them */
+    bool append;     /* add to the existing rows instead of replacing them */
+    bool check_only; /* report problems but change nothing */
 } PeImportOptions;
 
 /* Combine files into dst. On failure dst is exactly as it was. */
@@ -29,6 +30,7 @@ bool pe_table_import(PeTable *dst, const PeRawTable *files, const char *const *f
                      const PeImportOptions *o, PeDiags *d);
 bool pe_table_set_cell(PeTable *t, int row, int col, const char *text);
 int pe_table_add_row(PeTable *t); /* index of the new row, or -1 when full */
+bool pe_table_delete_row(PeTable *t, int row);
 bool pe_table_add_column(PeTable *t, const char *name);
 void pe_table_free(PeTable *t);
 

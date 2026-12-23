@@ -15,6 +15,6 @@ bool pe_files_event(const SDL_Event *e); /* true when the event was about files 
  * limit (len is then its size) or could not be opened (len 0). */
 void pe_app_file(const char *name, const void *bytes, size_t len);
 void pe_app_files_done(void); /* the last of a group has arrived */
-void pe_app_pasted_text(const char *utf8);
+void pe_app_pasted_text(const char *utf8); /* pasted while no text field was active */
 
 #endif

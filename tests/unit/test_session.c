@@ -9,7 +9,7 @@
 static bool import(PeSession *s, const char *name, const char *csv, bool append, PeDiags *d) {
     PeRawTable raw;
     const PeCsvOptions o = {0, false, false};
-    const PeImportOptions io = {append};
+    const PeImportOptions io = {append, false};
     pe_diag_clear(d);
     if (!pe_csv_read(csv, strlen(csv), name, &o, &raw, d)) return false;
     const bool ok = pe_session_import(s, &raw, &name, 1, &io, d);
@@ -95,14 +95,14 @@ static void test_session_blocks_until_ready(void) {
     load(s, CURVE);
     start(s, "a", 1);
     TEST_ASSERT_FALSE(pe_session_can_fit(s, &why));
-    TEST_ASSERT_EQUAL_STRING("Give k a start value.", why);
+    TEST_ASSERT_EQUAL_STRING("Set a start value for k.", why);
     TEST_ASSERT_FALSE(pe_session_fit(s, NULL));
     start(s, "k", 1);
     TEST_ASSERT_TRUE(pe_session_can_fit(s, &why));
     pe_session_set_text(s, "y = a*exp(-kk*x)"); /* misspelled */
     TEST_ASSERT_TRUE(isnan(row(s, "kk")->start));
     TEST_ASSERT_FALSE(pe_session_can_fit(s, &why));
-    TEST_ASSERT_EQUAL_STRING("Give kk a start value.", why);
+    TEST_ASSERT_EQUAL_STRING("Set a start value for kk.", why);
     pe_session_set_text(s, "y = a*exp(-k*x");
     TEST_ASSERT_FALSE(pe_session_can_fit(s, &why));
     TEST_ASSERT_EQUAL_STRING("Correct the model first.", why);

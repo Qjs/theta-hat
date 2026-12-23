@@ -28,7 +28,10 @@ extern ImFont *ui_font_body, *ui_font_title, *ui_font_mono;
 void ui_text(UiColor c, const char *text);
 /* The same, as a link: underlined on hover. True when clicked. */
 bool ui_link(UiColor c, const char *text);
+bool ui_link_behavior(UiColor c); /* make the text just drawn a link */
 bool ui_primary_button(const char *label);
+/* Did the user press Escape in this dialog, and not to leave a field or list inside it? */
+bool ui_escape(void);
 /* A pane with a heading. Always call ui_pane_end. */
 bool ui_pane_begin(const char *title, float width, float height);
 void ui_pane_end(void);

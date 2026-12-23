@@ -13,7 +13,7 @@ bool import_csv(PeTable *t, bool append, PeDiags *d, int n, const char *const *n
         bool ok = pe_csv_read(texts[i], strlen(texts[i]), names[i], &o, &raw[i], d);
         TEST_ASSERT_TRUE_MESSAGE(ok, d->n ? d->items[0].msg : texts[i]);
     }
-    const PeImportOptions io = {append};
+    const PeImportOptions io = {append, false};
     bool ok = pe_table_import(t, raw, names, n, &io, d);
     for (int i = 0; i < n; i++) pe_raw_free(&raw[i]);
     return ok;

@@ -1,5 +1,7 @@
 #include "ui/status_pane.h"
+#include "ui/data_pane.h"
 #include "ui/editor.h"
+#include "ui/help.h"
 #include "ui/theme.h"
 
 #include <math.h>
@@ -11,23 +13,9 @@ void pe_status_fit(PeSession *s) {
     pe_session_fit(s, NULL);
 }
 
-static void messages(const PeDiags *d, UiColor c, bool in_model) {
-    char line[320];
-    for (int i = 0; i < d->n; i++) {
-        const PeDiag *m = &d->items[i];
-        igPushID_Int(i);
-        if (in_model && m->line > 0) {
-            snprintf(line, sizeof line, "Line %d: %s", m->line, m->msg);
-            if (ui_link(c, line)) pe_editor_jump(m->line, m->col);
-        } else {
-            ui_text(c, m->msg);
-        }
-        igPopID();
-    }
-    if (d->total > d->n) {
-        snprintf(line, sizeof line, "... and %d more.", d->total - d->n);
-        ui_text(c, line);
-    }
+static void model_messages(const PeDiags *d, UiColor c) {
+    const int i = pe_help_messages(d, c, "Line");
+    if (i >= 0) pe_editor_jump(d->items[i].line, d->items[i].col);
 }
 
 /* "Parameters: a, b" for every symbol of a kind. */
@@ -74,7 +62,7 @@ static void outcome(const PeView *v) {
         const bool neutral = v->started && v->fit_status == PE_FIT_CANCELLED;
         ui_text(good ? UI_OK : neutral ? UI_DIM : v->params ? UI_WARN : UI_ERROR, v->note);
     }
-    messages(v->warnings, UI_WARN, false);
+    pe_help_messages(v->warnings, UI_WARN, NULL);
     if (!v->params) return;
     char line[200];
     int n = snprintf(line, sizeof line, "Sum of squares %.6g over %d measurements.", v->sse, v->data->nobs);
@@ -93,18 +81,19 @@ void pe_status_pane_draw(PeSession *s) {
     igSeparator();
     if (v.model) {
         ui_text(UI_OK, "The model is valid.");
-        messages(v.hints, UI_WARN, true);
+        model_messages(v.hints, UI_WARN);
         names(v.model, "Inputs", PE_INPUT, PE_INPUT, -1);
         names(v.model, "Measured", PE_EQUATION, PE_EQUATION, 1);
         names(v.model, "Worked out", PE_EQUATION, PE_EQUATION, 0);
         names(v.model, v.table->ncol ? "Parameters" : "Parameters or data columns (load data to tell them apart)", PE_PARAM, PE_PARAM_RUN, -1);
         names(v.model, "Fixed", PE_FIXED, PE_FIXED, -1);
     } else if (pe_session_text(s)[0]) {
-        messages(v.errors, UI_ERROR, true);
+        model_messages(v.errors, UI_ERROR);
     } else {
         ui_text(UI_DIM, "Type a model above, such as y = a*x + b, or load one from the Examples menu.");
     }
-    messages(v.data_errors, UI_ERROR, false);
+    const int cell = pe_help_messages(v.data_errors, UI_ERROR, ""); /* these say where in words */
+    if (cell >= 0) pe_data_pane_show(v.data_errors->items[cell].line, v.data_errors->items[cell].col);
     if (v.data) {
         for (int e = 0; e < v.model->neq; e++) {
             if (!v.data->skipped[e]) continue;

@@ -21,5 +21,7 @@ int main(void) {
     suite_session();
     suite_examples();
     suite_highlight();
+    suite_help();
+    suite_import();
     return UNITY_END();
 }

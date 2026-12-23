@@ -93,6 +93,16 @@ int pe_table_add_row(PeTable *t) {
     return row;
 }
 
+bool pe_table_delete_row(PeTable *t, int row) {
+    if (row < 0 || row >= t->nrow) return false;
+    const size_t after = (size_t)(t->nrow - row - 1), wide = (size_t)t->ncol;
+    memmove(t->cells + (size_t)row * wide, t->cells + (size_t)(row + 1) * wide, after * wide * sizeof *t->cells);
+    memmove(t->row_file + row, t->row_file + row + 1, after * sizeof *t->row_file);
+    memmove(t->row_line + row, t->row_line + row + 1, after * sizeof *t->row_line);
+    t->nrow--;
+    return true;
+}
+
 bool pe_table_add_column(PeTable *t, const char *name) {
     if ((!pe_name_valid(name) && strcmp(name, "run") != 0) || t->ncol == PE_MAX_COLUMNS || pe_table_column(t, name) >= 0) return false;
     const int blank = intern(t, "");
@@ -254,6 +264,11 @@ bool pe_table_import(PeTable *dst, const PeRawTable *files, const char *const *f
         pe_diag_add(d, 0, 0, 0, "There are more than %d columns.", PE_MAX_COLUMNS);
         pe_diag_help(d, "limits");
         goto refused;
+    }
+    if (o->check_only) {
+        free(src);
+        free(labels);
+        return true;
     }
     t.names = calloc((size_t)t.ncol, sizeof *t.names);
     t.nfile = old_files + nfiles;

@@ -36,6 +36,7 @@ add_library(pe_core STATIC
     src/core/fit.c
     src/core/stats.c
     src/core/highlight.c
+    src/core/helptext.c
 )
 target_include_directories(pe_core PUBLIC src)
 set_target_properties(pe_core PROPERTIES C_STANDARD 99)
@@ -85,7 +86,12 @@ file(CONFIGURE OUTPUT ${example_dir}/examples.c @ONLY CONTENT
 const int pe_examples_count = @example_count@;
 ")
 
-add_library(pe_session STATIC src/session.c ${example_sources})
+set(help_dir ${CMAKE_CURRENT_BINARY_DIR}/help)
+pe_embed_file(${CMAKE_CURRENT_SOURCE_DIR}/help/data-format.md pe_help_data_format ${help_dir}/data_format.c)
+pe_embed_file(${CMAKE_CURRENT_SOURCE_DIR}/help/model-language.md pe_help_model_language ${help_dir}/model_language.c)
+
+add_library(pe_session STATIC src/session.c src/import.c ${example_sources} ${help_dir}/data_format.c
+    ${help_dir}/model_language.c)
 set_target_properties(pe_session PROPERTIES C_STANDARD 99)
 target_link_libraries(pe_session PUBLIC pe_core PRIVATE pe_sym)
 pe_set_warnings(pe_session)
@@ -139,7 +145,10 @@ if(PE_APP)
     add_executable(parameter-estimation
         src/main.c
         src/ui/app.c
+        src/ui/data_pane.c
         src/ui/editor.c
+        src/ui/help.c
+        src/ui/import_preview.c
         src/ui/status_pane.c
         src/ui/theme.c
         src/platform/files.c

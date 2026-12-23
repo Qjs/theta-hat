@@ -27,6 +27,21 @@ static void test_table_files_become_runs(void) {
     pe_table_free(&t);
 }
 
+static void test_table_delete_row(void) {
+    PeTable t = {0};
+    char where[80];
+    import_one(&t, "x,y\n1,2\n3,4\n5,6\n");
+    TEST_ASSERT_FALSE(pe_table_delete_row(&t, 3));
+    TEST_ASSERT_FALSE(pe_table_delete_row(&t, -1));
+    TEST_ASSERT_TRUE(pe_table_delete_row(&t, 1));
+    TEST_ASSERT_EQUAL_INT(2, t.nrow);
+    TEST_ASSERT_EQUAL_DOUBLE(1, pe_table_cell(&t, 0, 0)->num);
+    TEST_ASSERT_EQUAL_DOUBLE(6, pe_table_cell(&t, 1, 1)->num);
+    pe_table_where(&t, 1, where, sizeof where);
+    TEST_ASSERT_NOT_NULL_MESSAGE(strstr(where, "line 4"), where); /* still says where it came from */
+    pe_table_free(&t);
+}
+
 static void test_table_single_file_has_no_added_run(void) {
     PeTable t = {0};
     import_one(&t, "x,y\n1,2\n");
@@ -134,6 +149,7 @@ static void test_table_typing(void) {
 
 void suite_table(void) {
     RUN_TEST(test_table_files_become_runs);
+    RUN_TEST(test_table_delete_row);
     RUN_TEST(test_table_single_file_has_no_added_run);
     RUN_TEST(test_table_keeps_run_labels);
     RUN_TEST(test_table_refusals_change_nothing);

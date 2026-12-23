@@ -169,7 +169,7 @@ static void check_ready(PeSession *s) {
     }
     for (int i = 0; i < s->nrow; i++)
         if (!isfinite(s->rows[i].start)) {
-            snprintf(s->why, sizeof s->why, "Give %s a start value.", s->rows[i].name);
+            snprintf(s->why, sizeof s->why, "Set a start value for %s.", s->rows[i].name);
             return;
         }
 }
@@ -270,6 +270,13 @@ int pe_session_add_row(PeSession *s) {
     invalidate(s);
     rebind(s);
     return row;
+}
+
+bool pe_session_delete_row(PeSession *s, int row) {
+    if (!pe_table_delete_row(&s->table, row)) return false;
+    invalidate(s);
+    rebind(s);
+    return true;
 }
 
 bool pe_session_add_column(PeSession *s, const char *name) {
@@ -481,7 +488,7 @@ bool pe_session_load_example(PeSession *s, int i) {
     if (i < 0 || i >= pe_examples_count) return false;
     const PeExample *e = &pe_examples[i];
     const PeCsvOptions o = {0, false, false};
-    const PeImportOptions replace = {false};
+    const PeImportOptions replace = {false, false};
     PeRawTable data, params;
     PeDiags d;
     pe_diag_clear(&d);

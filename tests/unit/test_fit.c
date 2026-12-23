@@ -99,7 +99,7 @@ static void test_fit_bounds(void) {
     start[a] = NAN;
     pe_diag_clear(&d);
     TEST_ASSERT_NULL(pe_fit_begin(&c.p, start, NULL, NULL, NULL, &d));
-    TEST_ASSERT_EQUAL_STRING("Give a a start value.", d.items[0].msg);
+    TEST_ASSERT_EQUAL_STRING("Set a start value for a.", d.items[0].msg);
     case_close(&c);
 }
 

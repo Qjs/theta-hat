@@ -122,6 +122,10 @@ void ui_text(UiColor c, const char *text) {
 
 bool ui_link(UiColor c, const char *text) {
     ui_text(c, text);
+    return ui_link_behavior(c);
+}
+
+bool ui_link_behavior(UiColor c) {
     if (!igIsItemHovered(0)) return false;
     const ImVec2_c a = igGetItemRectMin(), b = igGetItemRectMax();
     ImDrawList_AddLine(igGetWindowDrawList(), (ImVec2_c){a.x, b.y}, b, ui_color32(c), 1, 0);
@@ -138,6 +142,13 @@ bool ui_primary_button(const char *label) {
     const bool pressed = igButton(label, (ImVec2_c){0, 0});
     igPopStyleColor(4);
     return pressed;
+}
+
+bool ui_escape(void) {
+    static int busy_frame = -10; /* Escape first leaves a field, which is no longer active by now */
+    if (igIsAnyItemActive()) busy_frame = igGetFrameCount();
+    return igIsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows | ImGuiFocusedFlags_NoPopupHierarchy) &&
+           igIsKeyPressed_Bool(ImGuiKey_Escape, false) && igGetFrameCount() - busy_frame > 1;
 }
 
 bool ui_pane_begin(const char *title, float width, float height) {

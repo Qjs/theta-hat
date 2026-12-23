@@ -6,6 +6,16 @@
 #include <string.h>
 
 static SDL_Window *window;
+static char *pasted;
+
+/* What a text field gets to paste. ImGui drops tabs, which would join "1<tab>2" into 12. */
+static const char *for_field(char *text) {
+    SDL_free(pasted);
+    pasted = text;
+    for (char *p = pasted; p && *p; p++)
+        if (*p == '\t') *p = ' ';
+    return pasted ? pasted : "";
+}
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
@@ -27,29 +37,29 @@ bool pe_files_event(const SDL_Event *e) {
 
 /* SDL keeps the web clipboard to itself, so copies go through the page, and pasted text arrives
  * from the page's paste event. */
-static char *pasted;
+static char *copied;
 
 static void set_clipboard(ImGuiContext *ctx, const char *text) {
     (void)ctx;
-    SDL_free(pasted);
-    pasted = SDL_strdup(text);
+    SDL_free(copied);
+    copied = SDL_strdup(text);
     call_page("peCopy", text, NULL);
 }
 static const char *get_clipboard(ImGuiContext *ctx) {
     (void)ctx;
-    return pasted ? pasted : "";
+    return for_field(SDL_strdup(copied ? copied : ""));
 }
 
 EMSCRIPTEN_KEEPALIVE void pe_web_paste(const char *text) {
-    SDL_free(pasted);
-    pasted = SDL_strdup(text);
-    if (!pasted) return;
+    SDL_free(copied);
+    copied = SDL_strdup(text);
+    if (!copied) return;
     ImGuiIO *io = igGetIO_Nil();
     if (io->WantTextInput) { /* the page kept this key to itself; the field asks for the text */
         ImGuiIO_AddKeyEvent(io, ImGuiKey_V, true);
         ImGuiIO_AddKeyEvent(io, ImGuiKey_V, false);
     } else {
-        pe_app_pasted_text(pasted);
+        pe_app_pasted_text(copied);
     }
 }
 EMSCRIPTEN_KEEPALIVE void pe_web_file(const char *name, const void *bytes, int len) { pe_app_file(name, bytes, (size_t)len); }
@@ -127,7 +137,19 @@ void pe_files_save(const char *name, const char *text) {
     if (copy) SDL_ShowSaveFileDialog(on_save, copy, window, filters, 1, name);
 }
 
+static const char *get_clipboard(ImGuiContext *ctx) {
+    (void)ctx;
+    return for_field(SDL_GetClipboardText());
+}
+
 bool pe_files_event(const SDL_Event *e) {
+    if (e->type == SDL_EVENT_KEY_DOWN && e->key.key == SDLK_V && (e->key.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI)) &&
+        !igGetIO_Nil()->WantTextInput) {
+        char *text = SDL_GetClipboardText();
+        if (text) pe_app_pasted_text(text);
+        SDL_free(text);
+        return true;
+    }
     if (e->type == opened_event) {
         if (e->user.data1) read_file(e->user.data1);
         else pe_app_files_done();
@@ -154,5 +176,6 @@ bool pe_files_event(const SDL_Event *e) {
 void pe_files_init(SDL_Window *w) {
     window = w;
     opened_event = SDL_RegisterEvents(1);
+    igGetPlatformIO_Nil()->Platform_GetClipboardTextFn = get_clipboard;
 }
 #endif

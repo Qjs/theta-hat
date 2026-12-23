@@ -20,6 +20,7 @@ bool pe_session_import(PeSession *s, const PeRawTable *files, const char *const 
 void pe_session_clear_table(PeSession *s);
 bool pe_session_edit_cell(PeSession *s, int row, int col, const char *text);
 int pe_session_add_row(PeSession *s);
+bool pe_session_delete_row(PeSession *s, int row);
 bool pe_session_add_column(PeSession *s, const char *name);
 
 void pe_session_set_level(PeSession *s, double level); /* such as 0.95; changes intervals only */

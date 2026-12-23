@@ -173,7 +173,7 @@ static bool acceptable(const PeProblem *p, int n, const double *start, const dou
         char name[2 * PE_NAME_CAP + 4];
         pe_problem_free_name(p, i, name, sizeof name);
         const double l = lo ? lo[i] : -INFINITY, h = hi ? hi[i] : INFINITY;
-        if (!isfinite(start[i])) pe_diag_add(d, 0, 0, 0, "Give %s a start value.", name);
+        if (!isfinite(start[i])) pe_diag_add(d, 0, 0, 0, "Set a start value for %s.", name);
         else if (!(l <= h)) pe_diag_add(d, 0, 0, 0, "The lower bound of %s is above its upper bound.", name);
         else if (start[i] < l || start[i] > h) pe_diag_add(d, 0, 0, 0, "The start value of %s is outside its bounds.", name);
         else if (starts > 1 && (!isfinite(l) || !isfinite(h)))
