@@ -1,0 +1,12 @@
+[submodule "external/cimgui"]
+	path = external/cimgui
+	url = https://github.com/cimgui/cimgui.git
+[submodule "external/cimplot"]
+	path = external/cimplot
+	url = https://github.com/cimgui/cimplot.git
+[submodule "external/Unity"]
+	path = external/Unity
+	url = https://github.com/ThrowTheSwitch/Unity.git
+[submodule "external/symengine"]
+	path = external/symengine
+	url = https://github.com/symengine/symengine.git
