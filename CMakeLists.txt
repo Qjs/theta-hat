@@ -32,6 +32,8 @@ add_library(pe_core STATIC
     src/core/csv.c
     src/core/table.c
     src/core/bind.c
+    src/core/linalg.c
+    src/core/fit.c
 )
 target_include_directories(pe_core PUBLIC src)
 set_target_properties(pe_core PROPERTIES C_STANDARD 99)

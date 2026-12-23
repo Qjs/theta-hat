@@ -9,4 +9,7 @@ void suite_sym(void);
 void suite_csv(void);
 void suite_table(void);
 void suite_bind(void);
+void suite_linalg(void);
+void suite_fit(void);
+void suite_nist(void);
 #endif

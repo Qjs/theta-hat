@@ -14,5 +14,8 @@ int main(void) {
     suite_csv();
     suite_table();
     suite_bind();
+    suite_linalg();
+    suite_fit();
+    suite_nist();
     return UNITY_END();
 }
