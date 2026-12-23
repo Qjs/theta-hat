@@ -21,6 +21,7 @@ int main(void) {
     suite_session();
     suite_examples();
     suite_highlight();
+    suite_math();
     suite_help();
     suite_import();
     suite_plotdata();

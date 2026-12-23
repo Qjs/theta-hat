@@ -17,6 +17,7 @@ add_executable(pe_tests
     test_session.c
     test_examples.c
     test_highlight.c
+    test_math.c
     test_help.c
     test_import.c
     test_plotdata.c

@@ -2,6 +2,7 @@
 #include "platform/files.h"
 #include "q_util.h"
 #include "ui/app.h"
+#include "ui/math.h"
 #include "ui/theme.h"
 
 #include "cimgui_impl.h"
@@ -82,6 +83,7 @@ static bool start(void) {
     scale = 1; /* the page is laid out in CSS pixels */
 #endif
     ui_theme_init(scale > 0 ? scale : 1);
+    ui_math_init();
     ui_theme_set(SDL_GetSystemTheme() == SDL_SYSTEM_THEME_DARK);
     if (!ImGui_ImplSDL3_InitForOpenGL(window, gl) || !ImGui_ImplOpenGL3_Init(glsl)) return false;
     pe_files_init(window);

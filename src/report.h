@@ -14,6 +14,11 @@ typedef struct {
 } PeReportRow;
 void pe_report_row(const PeView *v, int i, PeReportRow *out);
 
+/* The number to show for a name of the model in the fitted equations: the estimate, with the digits
+ * pe_report_row gives it, or a fixed value. Empty for every other name, for a parameter that has one
+ * value per run, and for all of them when the fit is not to be relied on. */
+void pe_report_value(const PeView *v, int name, char *out, size_t cap);
+
 /* The result as text to read. Intervals appear only when the fit supports them; otherwise the text
  * says why not. At most max_points measurements are listed with their predictions, and the text
  * says how many were left out. alone adds the model, how the fit went and its warnings, for a file

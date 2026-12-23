@@ -46,7 +46,8 @@ Help in the app, also in [help/data-format.md](help/data-format.md) and [help/mo
 
 ## What it does
 
-- Exact derivatives of your equations, worked out by SymEngine and shown in the Derivatives tab.
+- Exact derivatives of your equations, worked out by SymEngine and shown as formulas in the Derivatives tab.
+- The fitted equation as a formula above its plot, with the fitted values in it.
 - Weighted or unweighted least squares by Levenberg–Marquardt with bounds, several equations at once, and parameters shared between runs or separate for each.
 - Standard errors and 80 to 99% intervals for parameters. Pointwise confidence bands for curves and sub-equations, and prediction bands for measurements.
 - A plain statement when the data cannot determine a parameter, naming the parameters involved, and no intervals in that case.

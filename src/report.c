@@ -121,6 +121,18 @@ void pe_report_row(const PeView *v, int i, PeReportRow *out) {
     format_range(style_for(v->params[i], s->se[i]), s->lo[i], s->hi[i], out->interval, sizeof out->interval);
 }
 
+void pe_report_value(const PeView *v, int name, char *out, size_t cap) {
+    if (cap) *out = 0;
+    const int at = v->model->by_name[name];
+    if (at < 0 || !v->params || !v->stats || !v->stats->intervals_ok) return;
+    const PeSymbol *s = &v->model->sym[at];
+    if (s->role == PE_FIXED) snprintf(out, cap, "%.10g", s->fixed);
+    if (s->role != PE_PARAM) return;
+    const PeProblem p = {v->model, v->tape, v->data};
+    const int i = pe_problem_free_index(&p, s->slot, 0);
+    number(style_for(v->params[i], v->stats->se[i]), v->params[i], out, cap);
+}
+
 static void parameters(PeText *t, const PeView *v, bool sound) {
     const PeProblem p = {v->model, v->tape, v->data};
     Columns c = {.text = t};

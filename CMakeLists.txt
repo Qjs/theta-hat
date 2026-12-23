@@ -36,6 +36,7 @@ add_library(pe_core STATIC
     src/core/fit.c
     src/core/stats.c
     src/core/highlight.c
+    src/core/math.c
     src/core/helptext.c
     src/core/plotdata.c
 )
@@ -127,6 +128,14 @@ target_include_directories(pe_plot PUBLIC src)
 target_link_libraries(pe_plot PUBLIC pe_session pe_imgui)
 pe_set_warnings(pe_plot)
 
+set(PE_MATH_FONTS roman Main-Regular italic Math-Italic tall Size2-Regular tallest Size4-Regular)
+set(math_font_sources "")
+while(PE_MATH_FONTS)
+    list(POP_FRONT PE_MATH_FONTS id file)
+    pe_embed_file(${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/KaTeX_${file}.ttf pe_font_math_${id} ${font_dir}/font_math_${id}.c)
+    list(APPEND math_font_sources ${font_dir}/font_math_${id}.c)
+endwhile()
+
 # ---- engine: the session behind a few plain functions, for programs ----------
 add_library(pe_engine STATIC src/engine/json.c src/engine/engine.c)
 set_target_properties(pe_engine PROPERTIES C_STANDARD 99)
@@ -206,10 +215,12 @@ if(PE_APP)
         src/ui/editor.c
         src/ui/help.c
         src/ui/import_preview.c
+        src/ui/math.c
         src/ui/params_pane.c
         src/ui/plots.c
         src/ui/status_pane.c
         src/platform/files.c
+        ${math_font_sources}
     )
     target_link_libraries(parameter-estimation PRIVATE pe_plot pe_session pe_core pe_imgui_window pe_sdl)
     pe_set_warnings(parameter-estimation)

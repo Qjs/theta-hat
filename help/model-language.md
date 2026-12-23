@@ -140,6 +140,17 @@ Save results writes a text file, and Copy results puts the same text on the clip
 
 If you use several estimates together somewhere else, their standard errors alone are not enough: estimates from one fit are usually correlated.
 
+## Equations as formulas
+
+The Fit and Equations tabs show the plotted equation as a formula above the plot. After a fit it holds the fitted values, rounded as in Results, and the fixed values. A parameter with one value per run keeps its name. If the fit cannot be relied on, the names stay. For further calculations use the values in the saved results rather than reading them off the formula.
+
+The Derivatives tab shows each equation with its derivative by every parameter. A derivative that is always zero is left out.
+
+- k_ref is shown as k with ref as a subscript, and k0 as k with subscript 0.
+- Greek letters can be spelled out: mu_max is shown as the letter mu with subscript max.
+- A name that begins with a function name, such as log_n, stays as typed, so that it does not look like a logarithm.
+- ln is the natural logarithm, which you type as log.
+
 ## What intervals mean
 
 A 95% confidence interval comes from a procedure that covers the true value in about 95% of repeated experiments. A prediction interval is wider: it is for one new measurement.

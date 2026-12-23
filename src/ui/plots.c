@@ -1,10 +1,13 @@
 #include "ui/plots.h"
 #include "plot/chart.h"
 #include "q_util.h"
+#include "report.h"
+#include "ui/math.h"
 #include "ui/theme.h"
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 typedef enum { TAB_NONE, TAB_FIT, TAB_EQUATIONS, TAB_RESIDUALS, TAB_SENSITIVITY } Tab;
@@ -17,6 +20,102 @@ static Choice choice[TAB_SENSITIVITY + 1];
 static bool show_ci = true, show_pi = true;
 static bool show_pi_weighted; /* off: weight 1 is often far from the weights in the data */
 static int sens_series;
+
+/* ---- formulas ------------------------------------------------------------------ */
+
+/* Formulas laid out for one state of the session. An empty one could not be laid out. */
+typedef struct {
+    PeMath *m;
+    int n;
+    u32 version;
+    f32 size;
+} Formulas;
+
+/* Make room for n formulas. True when they must be laid out again. */
+static bool stale(Formulas *f, const PeView *v, int n) {
+    const f32 size = ui_math_size();
+    if (f->m && f->n == n && f->version == v->version && f->size == size) return false;
+    for (int i = 0; i < f->n; i++) pe_math_free(&f->m[i]);
+    free(f->m);
+    f->m = calloc((size_t)n, sizeof *f->m);
+    f->n = f->m ? n : 0;
+    f->version = v->version;
+    f->size = size;
+    return f->m != NULL;
+}
+
+/* Every equation, with the fitted numbers in it when there are any to rely on. */
+static const Formulas *equations(const PeView *v, bool fitted) {
+    static Formulas all[2];
+    Formulas *f = &all[fitted];
+    const PeModel *m = v->model;
+    if (!stale(f, v, m->neq)) return f;
+    char(*values)[PE_NAME_CAP] = calloc((size_t)m->prog->nname + 1, sizeof *values);
+    for (int i = 0; values && fitted && i < m->prog->nname; i++) pe_report_value(v, i, values[i], sizeof values[i]);
+    for (int e = 0; values && e < m->neq; e++)
+        pe_math_equation(&f->m[e], &ui_math_measure, f->size, pe_equation_name(m, e), NULL, m->prog, m->sym[m->eq_sym[e]].node,
+                         (const char(*)[PE_NAME_CAP])values);
+    free(values);
+    return f;
+}
+
+/* The equation being plotted and the sub-equations it uses, side by side while there is room. */
+static void plotted_equations(const PeView *v, int eq) {
+    const PeModel *m = v->model;
+    const Formulas *f = equations(v, true);
+    if (!f->n) return;
+    bool used[PE_MAX_EQUATIONS] = {false};
+    used[eq] = true;
+    int order[PE_MAX_EQUATIONS], n = 0;
+    for (int e = eq; e >= 0; e--) { /* an equation comes after those it uses */
+        if (!used[e]) continue;
+        const int node = m->sym[m->eq_sym[e]].node;
+        for (int i = pe_subtree_first(m->prog, node); i <= node; i++) {
+            if (m->prog->nodes[i].op != PE_NAME) continue;
+            const PeSymbol *s = &m->sym[m->by_name[m->prog->nodes[i].name]];
+            if (s->role == PE_EQUATION) used[s->slot] = true;
+        }
+        if (f->m[e].n) order[n++] = e;
+    }
+    if (!n) return;
+    /* Lines first, to know the height. A long model scrolls rather than push the plot away. */
+    const f32 gap = 2 * f->size, room = igGetContentRegionAvail().x, space = igGetStyle()->ItemSpacing.y;
+    int line[PE_MAX_EQUATIONS];
+    f32 up[PE_MAX_EQUATIONS] = {0}, down[PE_MAX_EQUATIONS] = {0}, x = 0, widest = 0, height = 0;
+    int lines = 0;
+    for (int i = 0; i < n; i++) {
+        const PeMath *q = &f->m[order[i]];
+        if (i && x + gap + q->w > room) {
+            lines++;
+            x = 0;
+        }
+        line[i] = lines;
+        x += (x > 0 ? gap : 0) + q->w;
+        widest = fmaxf(widest, x);
+        up[lines] = fmaxf(up[lines], q->up);
+        down[lines] = fmaxf(down[lines], q->down);
+    }
+    for (int i = 0; i <= lines; i++) height += up[i] + down[i] + space;
+    if (widest > room) height += igGetStyle()->ScrollbarSize;
+    const f32 most = igGetContentRegionAvail().y * 0.4f;
+    if (igBeginChild_Str("equations", (ImVec2_c){0, fminf(height, most)}, 0, ImGuiWindowFlags_HorizontalScrollbar)) {
+        const ImVec2_c from = igGetCursorPos();
+        f32 y = from.y;
+        x = from.x;
+        for (int i = 0; i < n; i++) {
+            const PeMath *q = &f->m[order[i]];
+            if (i && line[i] != line[i - 1]) {
+                y += up[line[i - 1]] + down[line[i - 1]] + space;
+                x = from.x;
+            }
+            igSetCursorPos((ImVec2_c){x, y + up[line[i]] - q->up});
+            ui_math(q);
+            x += q->w + gap;
+        }
+    }
+    igEndChild();
+    if (v->stats && v->stats->intervals_ok) igSetItemTooltip("%s", "With the fitted values, rounded as in Results. A parameter with one value per run keeps its name.");
+}
 
 /* ---- choosing what to plot ----------------------------------------------------- */
 
@@ -135,6 +234,7 @@ static void curves_tab(PeSession *s, PeView *v, Tab tab) {
         ui_text(UI_DIM, "Fit the model to see this equation.");
         return;
     }
+    plotted_equations(v, eq);
     too_many(&info);
     if (v->params && !info.ok) ui_text(UI_ERROR, "The curves could not be worked out.");
     if (bands && (show_ci || pi))
@@ -192,23 +292,57 @@ static void sensitivity_tab(const PeView *v) {
     pe_chart_draw(v, &c, plot_height(), true);
 }
 
+enum { LONGEST = 2000 }; /* characters; a longer formula is easier to read as text */
+
+/* The derivative of every equation by every parameter. Those left empty are shown as text. */
+static const Formulas *derivatives(const PeView *v) {
+    static Formulas f;
+    const PeModel *m = v->model;
+    if (!stale(&f, v, m->neq * m->nparam)) return &f;
+    for (int i = 0; i < f.n; i++) {
+        const char *text = v->deriv_text[i], *name = pe_equation_name(m, i / m->nparam);
+        char line[LONGEST + PE_NAME_CAP + 4];
+        if (!text || !strcmp(text, "0") || strlen(text) > LONGEST) continue;
+        snprintf(line, sizeof line, "%s = %s", name, text);
+        PeProgram p;
+        PeDiags d;
+        pe_diag_clear(&d);
+        if (pe_parse(line, strlen(line), &p, &d))
+            pe_math_equation(&f.m[i], &ui_math_measure, f.size, name, m->sym[m->param_sym[i % m->nparam]].name, &p, p.st[0].node, NULL);
+        pe_program_free(&p);
+    }
+    return &f;
+}
+
 static void derivatives_tab(const PeView *v) {
     const PeModel *m = v->model;
     ui_text(UI_DIM, "Worked out from your equations. The fit and the intervals use these.");
+    const Formulas *whole = equations(v, false), *slopes = m->nparam ? derivatives(v) : NULL;
     if (igBeginChild_Str("derivatives", (ImVec2_c){0, 0}, 0, ImGuiWindowFlags_HorizontalScrollbar)) {
-        for (int e = 0; e < m->neq; e++) {
+        const f32 space = igGetFontSize() * 0.6f;
+        for (int e = m->neq - 1; e >= 0; e--) { /* each before the sub-equations it uses */
+            if (e < m->neq - 1) igSeparator();
+            igDummy((ImVec2_c){0, space / 4});
+            if (whole->n && whole->m[e].n) ui_math(&whole->m[e]);
+            igIndent(2 * igGetFontSize());
             for (int k = 0; k < m->nparam; k++) {
-                const char *text = v->deriv_text[e * m->nparam + k];
+                const int i = e * m->nparam + k;
+                const char *text = v->deriv_text[i];
                 if (!text || !strcmp(text, "0")) continue;
+                igDummy((ImVec2_c){0, space / 4});
+                if (slopes->n && slopes->m[i].n) {
+                    ui_math(&slopes->m[i]);
+                    continue;
+                }
                 char head[2 * PE_NAME_CAP + 16];
                 snprintf(head, sizeof head, "d %s / d %s", pe_equation_name(m, e), m->sym[m->param_sym[k]].name);
                 ui_text(UI_ACCENT, head);
                 igPushFont(ui_font_mono, 0);
-                igIndent(igGetFontSize());
                 ui_text(UI_TEXT, text);
-                igUnindent(igGetFontSize());
                 igPopFont();
             }
+            igUnindent(2 * igGetFontSize());
+            igDummy((ImVec2_c){0, space / 4});
         }
     }
     igEndChild();

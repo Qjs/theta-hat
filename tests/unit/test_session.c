@@ -320,6 +320,38 @@ static void test_session_rank_deficient(void) {
     pe_session_free(s);
 }
 
+static void value_is(const PeView *v, const char *name, const char *want) {
+    char text[PE_NAME_CAP] = "unset";
+    for (int i = 0; i < v->model->prog->nname; i++)
+        if (!strcmp(v->model->prog->names[i], name)) pe_report_value(v, i, text, sizeof text);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(want, text, name);
+}
+
+static void test_session_values_for_the_fitted_equation(void) {
+    PeSession *s = line_session();
+    pe_session_set_text(s, "y = a*x + b*g\nfixed g = 2.5");
+    start(s, "a", 1);
+    start(s, "b", 1);
+    TEST_ASSERT_TRUE(pe_session_fit(s, NULL));
+    pe_session_tick(s, 1000);
+    PeView v = view(s);
+    TEST_ASSERT_TRUE(v.stats && v.stats->intervals_ok);
+    value_is(&v, "a", "1.990");
+    value_is(&v, "g", "2.5");
+    value_is(&v, "x", "");
+    value_is(&v, "y", "");
+    /* two parameters that cannot be told apart: no number may look like a result */
+    pe_session_set_text(s, "y = a*c*x + b*g\nfixed g = 2.5");
+    start(s, "c", 1);
+    TEST_ASSERT_TRUE(pe_session_fit(s, NULL));
+    pe_session_tick(s, 1000);
+    v = view(s);
+    TEST_ASSERT_NOT_NULL(v.params);
+    value_is(&v, "a", "");
+    value_is(&v, "g", "");
+    pe_session_free(s);
+}
+
 static void test_session_unfinished_fit_has_no_intervals(void) {
     PeSession *s = curve_session();
     const PeFitOptions two = {2, 1, 0};
@@ -427,6 +459,7 @@ void suite_session(void) {
     RUN_TEST(test_session_edit_during_fit);
     RUN_TEST(test_session_drops_old_results);
     RUN_TEST(test_session_rank_deficient);
+    RUN_TEST(test_session_values_for_the_fitted_equation);
     RUN_TEST(test_session_unfinished_fit_has_no_intervals);
     RUN_TEST(test_session_crosscheck_blocks);
     RUN_TEST(test_session_template);
