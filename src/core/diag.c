@@ -15,8 +15,13 @@ void pe_diag_add(PeDiags *d, int line, int col, int len, const char *fmt, ...) {
     item->line = line;
     item->col = col;
     item->len = len;
+    item->help = 0;
     va_list args;
     va_start(args, fmt);
     vsnprintf(item->msg, sizeof item->msg, fmt, args);
     va_end(args);
+}
+
+void pe_diag_help(PeDiags *d, const char *heading) {
+    if (d->total && d->total == d->n) d->items[d->n - 1].help = heading;
 }

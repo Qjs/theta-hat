@@ -6,4 +6,5 @@ void suite_lang(void);
 void suite_model(void);
 void suite_tape(void);
 void suite_sym(void);
+void suite_csv(void);
 #endif

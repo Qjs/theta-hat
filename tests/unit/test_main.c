@@ -11,5 +11,6 @@ int main(void) {
     suite_model();
     suite_tape();
     suite_sym();
+    suite_csv();
     return UNITY_END();
 }

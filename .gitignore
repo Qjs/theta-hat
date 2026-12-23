@@ -3,6 +3,5 @@
 /.venv/
 *.o
 /build-web/
-/build-asan/
 /.superpowers/
 /imgui.ini

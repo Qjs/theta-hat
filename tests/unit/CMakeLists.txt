@@ -5,6 +5,7 @@ add_executable(pe_tests
     test_model.c
     test_tape.c
     test_sym.c
+    test_csv.c
 )
 target_include_directories(pe_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(pe_tests PRIVATE pe_core pe_sym unity::framework)
@@ -18,4 +19,21 @@ if(EMSCRIPTEN)
     add_test(NAME pe.unit COMMAND node ${CMAKE_SOURCE_DIR}/tests/wasm/run.mjs $<TARGET_FILE:pe_tests>)
 else()
     add_test(NAME pe.unit COMMAND pe_tests)
+
+    # The same tests with memory and undefined-behaviour checks. Our sources are compiled again;
+    # SymEngine is reused as it is.
+    get_target_property(core_sources pe_core SOURCES)
+    get_target_property(sym_sources pe_sym SOURCES)
+    get_target_property(test_sources pe_tests SOURCES)
+    get_target_property(sym_includes pe_sym INCLUDE_DIRECTORIES)
+    list(TRANSFORM core_sources PREPEND ${CMAKE_SOURCE_DIR}/)
+    list(TRANSFORM sym_sources PREPEND ${CMAKE_SOURCE_DIR}/)
+    add_executable(pe_tests_sanitized ${core_sources} ${sym_sources} ${test_sources})
+    target_include_directories(pe_tests_sanitized PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR})
+    target_include_directories(pe_tests_sanitized SYSTEM PRIVATE ${sym_includes})
+    target_compile_definitions(pe_tests_sanitized PRIVATE PE_TEST_DATA="${CMAKE_SOURCE_DIR}/tests/data")
+    target_compile_options(pe_tests_sanitized PRIVATE -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all)
+    target_link_options(pe_tests_sanitized PRIVATE -fsanitize=address,undefined)
+    target_link_libraries(pe_tests_sanitized PRIVATE symengine unity::framework m)
+    add_test(NAME pe.sanitized COMMAND pe_tests_sanitized)
 endif()

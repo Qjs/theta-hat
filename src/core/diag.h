@@ -9,6 +9,7 @@ extern "C" {
 typedef struct {
     int line, col, len;
     char msg[240];
+    const char *help; /* heading in the in-app help that explains the rule, or NULL */
 } PeDiag;
 
 /* Keeps the first 20 messages and counts them all. */
@@ -23,6 +24,9 @@ void pe_diag_clear(PeDiags *d);
 __attribute__((format(printf, 5, 6)))
 #endif
 void pe_diag_add(PeDiags *d, int line, int col, int len, const char *fmt, ...);
+
+/* Attach a help heading to the message just added. Must be a string constant. */
+void pe_diag_help(PeDiags *d, const char *heading);
 
 #ifdef __cplusplus
 }
