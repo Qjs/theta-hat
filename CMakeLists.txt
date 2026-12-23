@@ -35,6 +35,7 @@ add_library(pe_core STATIC
     src/core/linalg.c
     src/core/fit.c
     src/core/stats.c
+    src/core/highlight.c
 )
 target_include_directories(pe_core PUBLIC src)
 set_target_properties(pe_core PROPERTIES C_STANDARD 99)
@@ -88,6 +89,76 @@ add_library(pe_session STATIC src/session.c ${example_sources})
 set_target_properties(pe_session PROPERTIES C_STANDARD 99)
 target_link_libraries(pe_session PUBLIC pe_core PRIVATE pe_sym)
 pe_set_warnings(pe_session)
+
+# ---- window: cimgui, cimplot, SDL3 and OpenGL -------------------------------
+option(PE_APP "Build the app itself, not only the tests" ON)
+if(PE_APP)
+    add_library(pe_sdl INTERFACE)
+    if(EMSCRIPTEN)
+        target_compile_options(pe_sdl INTERFACE --use-port=sdl3)
+        target_link_options(pe_sdl INTERFACE --use-port=sdl3)
+    else()
+        find_package(SDL3 CONFIG REQUIRED)
+        find_package(OpenGL REQUIRED)
+        target_link_libraries(pe_sdl INTERFACE SDL3::SDL3 OpenGL::GL)
+    endif()
+
+    set(CIMGUI_DIR ${CMAKE_CURRENT_SOURCE_DIR}/external/cimgui)
+    set(CIMPLOT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/external/cimplot)
+    set(IMGUI_DIR ${CIMGUI_DIR}/imgui)
+    add_library(pe_imgui STATIC
+        ${CIMGUI_DIR}/cimgui.cpp
+        ${CIMGUI_DIR}/cimgui_impl.cpp
+        ${IMGUI_DIR}/imgui.cpp
+        ${IMGUI_DIR}/imgui_draw.cpp
+        ${IMGUI_DIR}/imgui_tables.cpp
+        ${IMGUI_DIR}/imgui_widgets.cpp
+        ${IMGUI_DIR}/imgui_demo.cpp
+        ${IMGUI_DIR}/backends/imgui_impl_sdl3.cpp
+        ${IMGUI_DIR}/backends/imgui_impl_opengl3.cpp
+        ${CIMPLOT_DIR}/cimplot.cpp
+        ${CIMPLOT_DIR}/implot/implot.cpp
+        ${CIMPLOT_DIR}/implot/implot_items.cpp
+        ${CIMPLOT_DIR}/implot/implot_demo.cpp
+    )
+    target_include_directories(pe_imgui SYSTEM PUBLIC ${CIMGUI_DIR} ${IMGUI_DIR} ${IMGUI_DIR}/backends ${CIMPLOT_DIR}
+        ${CIMPLOT_DIR}/implot)
+    target_compile_definitions(pe_imgui PUBLIC CIMGUI_USE_SDL3 CIMGUI_USE_OPENGL3 IMGUI_DISABLE_OBSOLETE_FUNCTIONS=1)
+    # The backends need C linkage so cimgui_impl.h can call them from C.
+    target_compile_definitions(pe_imgui PRIVATE "IMGUI_IMPL_API=extern \"C\"")
+    if(EMSCRIPTEN)
+        target_compile_definitions(pe_imgui PUBLIC IMGUI_IMPL_OPENGL_ES3)
+    endif()
+    target_link_libraries(pe_imgui PUBLIC pe_sdl)
+
+    set(generated ${CMAKE_CURRENT_BINARY_DIR}/generated)
+    pe_embed_file(${IMGUI_DIR}/misc/fonts/Karla-Regular.ttf pe_font_body ${generated}/font_body.c)
+    pe_embed_file(${IMGUI_DIR}/misc/fonts/Roboto-Medium.ttf pe_font_title ${generated}/font_title.c)
+    pe_embed_file(${IMGUI_DIR}/misc/fonts/Cousine-Regular.ttf pe_font_mono ${generated}/font_mono.c)
+
+    add_executable(parameter-estimation
+        src/main.c
+        src/ui/app.c
+        src/ui/editor.c
+        src/ui/status_pane.c
+        src/ui/theme.c
+        src/platform/files.c
+        ${generated}/font_body.c
+        ${generated}/font_title.c
+        ${generated}/font_mono.c
+    )
+    target_link_libraries(parameter-estimation PRIVATE pe_session pe_core pe_imgui pe_sdl)
+    pe_set_warnings(parameter-estimation)
+    if(EMSCRIPTEN)
+        set(shell ${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html)
+        set_target_properties(parameter-estimation PROPERTIES SUFFIX ".html" LINK_DEPENDS ${shell})
+        target_link_options(parameter-estimation PRIVATE
+            -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1MB -sENVIRONMENT=web
+            -sEXPORTED_FUNCTIONS=_main,_malloc,_free
+            -sEXPORTED_RUNTIME_METHODS=UTF8ToString,HEAPU8
+            --shell-file=${shell})
+    endif()
+endif()
 
 include(CTest)
 if(BUILD_TESTING)

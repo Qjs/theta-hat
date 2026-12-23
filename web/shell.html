@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Parameter Estimation</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #f4f5f7; color: #1f2328; }
+    canvas#canvas { display: block; width: 100vw; height: 100vh; border: 0; outline: none; touch-action: none; }
+    #message { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+               font: 16px system-ui, sans-serif; pointer-events: none; padding: 2em; text-align: center; }
+    #files { display: none; }
+    @media (prefers-color-scheme: dark) { html, body { background: #1b1e23; color: #e4e8ed; } }
+  </style>
+</head>
+<body>
+  <canvas id="canvas" tabindex="-1"></canvas>
+  <div id="message">Loading…</div>
+  <input type="file" id="files" multiple accept=".csv,.tsv,.txt">
+  <script>
+    // SDL's web port has no file dialog and no access to the real clipboard, so this script hands
+    // chosen, dropped and pasted text to the app, and copies and saves for it. Nothing is sent anywhere.
+    var message = document.getElementById('message');
+    var Module = {
+      canvas: document.getElementById('canvas'),
+      print: function (t) { console.log(t); },
+      printErr: function (t) { console.error(t); },
+      onRuntimeInitialized: function () { message.remove(); },
+      onAbort: function () {
+        document.body.appendChild(message);
+        message.textContent = 'The app stopped unexpectedly. Reload the page to start again.';
+      }
+    };
+    Module.canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+
+    function withText(text, use) { // a zero-terminated copy in the app's memory
+      var bytes = new TextEncoder().encode(text), at = Module._malloc(bytes.length + 1);
+      if (!at) return;
+      Module.HEAPU8.set(bytes, at);
+      Module.HEAPU8[at + bytes.length] = 0;
+      try { use(at); } finally { Module._free(at); }
+    }
+    async function give(list) {
+      if (!list.length || !Module._pe_web_file) return;
+      var most = Module._pe_web_max_file();
+      for (var i = 0; i < list.length; i++) {
+        var bytes = null, size = list[i].size;
+        if (size <= most) {
+          try { bytes = new Uint8Array(await list[i].arrayBuffer()); } catch (e) { size = 0; }
+        }
+        withText(list[i].name, function (name) {
+          var at = bytes ? Module._malloc(bytes.length + 1) : 0;
+          if (at) Module.HEAPU8.set(bytes, at);
+          Module._pe_web_file(name, at, Math.min(size, 0x7fffffff));
+          if (at) Module._free(at);
+        });
+      }
+      Module._pe_web_files_done();
+      Module._pe_web_wake();
+    }
+
+    function peOpen() { document.getElementById('files').click(); }
+    document.getElementById('files').addEventListener('change', function (e) {
+      give(Array.from(e.target.files));
+      e.target.value = '';
+    });
+
+    // Capture, so SDL's own drop handling never sees these.
+    ['dragenter', 'dragover', 'drop'].forEach(function (kind) {
+      window.addEventListener(kind, function (e) {
+        if (!e.dataTransfer || Array.from(e.dataTransfer.types).indexOf('Files') < 0) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (kind === 'drop') give(Array.from(e.dataTransfer.files));
+      }, true);
+    });
+
+    // SDL would swallow Ctrl+V, and then the browser never raises the paste event below.
+    window.addEventListener('keydown', function (e) {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.code === 'KeyV') e.stopImmediatePropagation();
+    }, true);
+    document.addEventListener('paste', function (e) {
+      var text = e.clipboardData && e.clipboardData.getData('text/plain');
+      if (!text || !Module._pe_web_paste) return;
+      e.preventDefault();
+      withText(text, Module._pe_web_paste);
+      Module._pe_web_wake();
+    });
+
+    function peCopy(at) {
+      var text = Module.UTF8ToString(at);
+      var legacy = function () {
+        var box = document.createElement('textarea');
+        box.value = text;
+        box.style.position = 'fixed';
+        box.style.opacity = '0';
+        document.body.appendChild(box);
+        box.select();
+        try { document.execCommand('copy'); } catch (e) { console.warn('Copy failed'); }
+        box.remove();
+        Module.canvas.focus();
+      };
+      if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).catch(legacy);
+      else legacy();
+    }
+    function peSave(name, text) {
+      var link = document.createElement('a');
+      link.href = URL.createObjectURL(new Blob([Module.UTF8ToString(text)], { type: 'text/csv;charset=utf-8' }));
+      link.download = Module.UTF8ToString(name);
+      link.click();
+      setTimeout(function () { URL.revokeObjectURL(link.href); }, 10000);
+    }
+  </script>
+  {{{ SCRIPT }}}
+</body>
+</html>

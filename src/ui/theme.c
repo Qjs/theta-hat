@@ -1,0 +1,152 @@
+#include "ui/theme.h"
+
+extern const unsigned char pe_font_body[], pe_font_title[], pe_font_mono[];
+extern const unsigned int pe_font_body_size, pe_font_title_size, pe_font_mono_size;
+
+ImFont *ui_font_body, *ui_font_title, *ui_font_mono;
+static bool dark_now;
+
+#define RGB(hex) {(float)((hex) >> 16 & 255) / 255.0f, (float)((hex) >> 8 & 255) / 255.0f, (float)((hex) & 255) / 255.0f, 1.0f}
+
+static const ImVec4_c COLORS[2][UI_COLOR_COUNT] = {
+    { /* light */
+     [UI_TEXT] = RGB(0x1F2328), [UI_DIM] = RGB(0x5F6873), [UI_ACCENT] = RGB(0x0B62C4), [UI_ERROR] = RGB(0xB42318),
+     [UI_WARN] = RGB(0x8A5300), [UI_OK] = RGB(0x1A7A3C), [UI_PANEL] = RGB(0xF4F5F7), [UI_FIELD] = RGB(0xFFFFFF),
+     [UI_LINE] = RGB(0xD3D8DE),
+     /* comment, keyword, function, number, input, parameter, fixed, equation, output */
+     [UI_HL_FIRST] = RGB(0x6E7781), RGB(0x8A2FB0), RGB(0x5B4BC4), RGB(0x7A4E00), RGB(0x0B62C4), RGB(0xB3400E), RGB(0x7A4E00),
+     RGB(0x1F2328), RGB(0x1A7A3C)},
+    { /* dark */
+     [UI_TEXT] = RGB(0xE4E8ED), [UI_DIM] = RGB(0x9BA5B1), [UI_ACCENT] = RGB(0x6CB2FF), [UI_ERROR] = RGB(0xFF8A80),
+     [UI_WARN] = RGB(0xF2BE5C), [UI_OK] = RGB(0x6FD08C), [UI_PANEL] = RGB(0x1B1E23), [UI_FIELD] = RGB(0x121417),
+     [UI_LINE] = RGB(0x363C44),
+     [UI_HL_FIRST] = RGB(0x8A939E), RGB(0xD9A0F5), RGB(0xB0A6FF), RGB(0xE8C27A), RGB(0x7DBBFF), RGB(0xFFA57A), RGB(0xE8C27A),
+     RGB(0xE4E8ED), RGB(0x7FDB9A)},
+};
+
+ImVec4_c ui_color(UiColor c) { return COLORS[dark_now][c]; }
+ImU32 ui_color32(UiColor c) { return igGetColorU32_Vec4(ui_color(c)); }
+bool ui_theme_is_dark(void) { return dark_now; }
+
+ImVec4_c ui_series_color(int i) {
+    static const ImVec4_c light[8] = {RGB(0x0B62C4), RGB(0xC2510C), RGB(0x00826A), RGB(0xA6478A),
+                                      RGB(0x8A6A00), RGB(0x3E8FC9), RGB(0x6B4FBB), RGB(0x5F6873)};
+    static const ImVec4_c dark[8] = {RGB(0x6CB2FF), RGB(0xFF9A5C), RGB(0x3ECFB0), RGB(0xEE9AD0),
+                                     RGB(0xE5C84C), RGB(0x9AD6FF), RGB(0xBBA6FF), RGB(0xAEB7C2)};
+    return (dark_now ? dark : light)[i % 8];
+}
+
+static ImVec4_c fade(ImVec4_c c, float a) {
+    c.w = a;
+    return c;
+}
+
+void ui_theme_set(bool dark) {
+    dark_now = dark;
+    ImGuiStyle *s = igGetStyle();
+    if (dark) igStyleColorsDark(s);
+    else igStyleColorsLight(s);
+    ImVec4_c *c = s->Colors;
+    const ImVec4_c accent = ui_color(UI_ACCENT), line = ui_color(UI_LINE), field = ui_color(UI_FIELD);
+    c[ImGuiCol_Text] = ui_color(UI_TEXT);
+    c[ImGuiCol_TextDisabled] = ui_color(UI_DIM);
+    c[ImGuiCol_WindowBg] = c[ImGuiCol_MenuBarBg] = ui_color(UI_PANEL);
+    c[ImGuiCol_ChildBg] = (ImVec4_c){0, 0, 0, 0};
+    c[ImGuiCol_PopupBg] = field;
+    c[ImGuiCol_Border] = c[ImGuiCol_Separator] = c[ImGuiCol_TableBorderLight] = c[ImGuiCol_TableBorderStrong] = line;
+    c[ImGuiCol_FrameBg] = field;
+    c[ImGuiCol_FrameBgHovered] = fade(accent, 0.12f);
+    c[ImGuiCol_FrameBgActive] = fade(accent, 0.18f);
+    c[ImGuiCol_Button] = field;
+    c[ImGuiCol_ButtonHovered] = c[ImGuiCol_HeaderHovered] = fade(accent, 0.18f);
+    c[ImGuiCol_ButtonActive] = c[ImGuiCol_HeaderActive] = fade(accent, 0.30f);
+    c[ImGuiCol_Header] = fade(accent, 0.12f);
+    c[ImGuiCol_Tab] = (ImVec4_c){0, 0, 0, 0};
+    c[ImGuiCol_TabHovered] = fade(accent, 0.18f);
+    c[ImGuiCol_TabSelected] = field;
+    c[ImGuiCol_TabSelectedOverline] = accent;
+    c[ImGuiCol_CheckMark] = c[ImGuiCol_SliderGrab] = c[ImGuiCol_SliderGrabActive] = accent;
+    c[ImGuiCol_TextSelectedBg] = fade(accent, 0.28f);
+    c[ImGuiCol_InputTextCursor] = ui_color(UI_TEXT);
+    c[ImGuiCol_TextLink] = accent;
+    c[ImGuiCol_NavCursor] = accent;
+    c[ImGuiCol_TableHeaderBg] = ui_color(UI_PANEL);
+    c[ImGuiCol_TitleBg] = c[ImGuiCol_TitleBgActive] = ui_color(UI_PANEL);
+
+    ImPlotStyle *p = ImPlot_GetStyle();
+    if (dark) ImPlot_StyleColorsDark(p);
+    else ImPlot_StyleColorsLight(p);
+    p->Colors[ImPlotCol_FrameBg] = (ImVec4_c){0, 0, 0, 0};
+    p->Colors[ImPlotCol_PlotBg] = field;
+    p->Colors[ImPlotCol_PlotBorder] = line;
+    p->Colors[ImPlotCol_LegendBg] = fade(field, 0.9f);
+    p->Colors[ImPlotCol_LegendBorder] = line;
+}
+
+static ImFont *font(const unsigned char *data, unsigned int size) {
+    ImFontConfig *cfg = ImFontConfig_ImFontConfig();
+    cfg->FontDataOwnedByAtlas = false;
+    ImFont *f = ImFontAtlas_AddFontFromMemoryTTF(igGetIO_Nil()->Fonts, (void *)(size_t)data, (int)size, 0, cfg, NULL);
+    ImFontConfig_destroy(cfg);
+    return f;
+}
+
+void ui_theme_init(float scale) {
+    ui_font_body = font(pe_font_body, pe_font_body_size);
+    ui_font_title = font(pe_font_title, pe_font_title_size);
+    ui_font_mono = font(pe_font_mono, pe_font_mono_size);
+    ImGuiStyle *s = igGetStyle();
+    s->FontSizeBase = 15.0f;
+    s->WindowRounding = s->ChildRounding = 0;
+    s->FrameRounding = s->PopupRounding = s->TabRounding = s->GrabRounding = 4;
+    s->FrameBorderSize = 1;
+    s->WindowBorderSize = 0;
+    s->FramePadding = (ImVec2_c){8, 5};
+    s->ItemSpacing = (ImVec2_c){8, 6};
+    s->WindowPadding = (ImVec2_c){10, 8};
+    s->CellPadding = (ImVec2_c){6, 3};
+    s->ScrollbarSize = 13;
+    ImGuiStyle_ScaleAllSizes(s, scale);
+    s->FontScaleDpi = scale;
+}
+
+/* ---- pieces ------------------------------------------------------------------ */
+
+void ui_text(UiColor c, const char *text) {
+    igPushStyleColor_Vec4(ImGuiCol_Text, ui_color(c));
+    igPushTextWrapPos(0);
+    igTextUnformatted(text, NULL);
+    igPopTextWrapPos();
+    igPopStyleColor(1);
+}
+
+bool ui_link(UiColor c, const char *text) {
+    ui_text(c, text);
+    if (!igIsItemHovered(0)) return false;
+    const ImVec2_c a = igGetItemRectMin(), b = igGetItemRectMax();
+    ImDrawList_AddLine(igGetWindowDrawList(), (ImVec2_c){a.x, b.y}, b, ui_color32(c), 1, 0);
+    igSetMouseCursor(ImGuiMouseCursor_Hand);
+    return igIsItemClicked(ImGuiMouseButton_Left);
+}
+
+bool ui_primary_button(const char *label) {
+    const ImVec4_c a = ui_color(UI_ACCENT);
+    igPushStyleColor_Vec4(ImGuiCol_Button, a);
+    igPushStyleColor_Vec4(ImGuiCol_ButtonHovered, fade(a, 0.85f));
+    igPushStyleColor_Vec4(ImGuiCol_ButtonActive, fade(a, 0.7f));
+    igPushStyleColor_Vec4(ImGuiCol_Text, dark_now ? (ImVec4_c)RGB(0x0B1622) : (ImVec4_c)RGB(0xFFFFFF));
+    const bool pressed = igButton(label, (ImVec2_c){0, 0});
+    igPopStyleColor(4);
+    return pressed;
+}
+
+bool ui_pane_begin(const char *title, float width, float height) {
+    const bool open = igBeginChild_Str(title, (ImVec2_c){width, height}, ImGuiChildFlags_Borders, 0);
+    igPushFont(ui_font_title, 0);
+    igTextUnformatted(title, NULL);
+    igPopFont();
+    return open;
+}
+
+void ui_pane_end(void) { igEndChild(); }
+void ui_same_line(void) { igSameLine(0, -1); }

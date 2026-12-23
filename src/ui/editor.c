@@ -1,0 +1,178 @@
+#include "ui/editor.h"
+#include "core/highlight.h"
+#include "ui/theme.h"
+
+#include <SDL3/SDL_timer.h>
+#include <stdio.h>
+#include <string.h>
+
+enum { CHECK_AFTER_MS = 250, MAX_SPANS = 4096 };
+
+static char text[PE_MAX_SOURCE + 1];
+static bool dirty, focus_next, reload_next;
+static Uint64 changed_at;
+static int jump_to = -1; /* byte offset */
+
+void pe_editor_flush(PeSession *s) {
+    if (!dirty) return;
+    dirty = false;
+    pe_session_set_text(s, text);
+}
+
+void pe_editor_reload(const PeSession *s) {
+    snprintf(text, sizeof text, "%s", pe_session_text(s));
+    dirty = false;
+    reload_next = true;
+}
+
+static const char *line_start(int line) {
+    const char *p = text;
+    while (line > 1 && *p)
+        if (*p++ == '\n') line--;
+    return p;
+}
+
+void pe_editor_jump(int line, int col) {
+    const char *p = line_start(line);
+    const int len = (int)strcspn(p, "\n");
+    jump_to = (int)(p - text) + (col > len ? len : col > 0 ? col - 1 : 0);
+    focus_next = true;
+}
+
+static int on_edit(ImGuiInputTextCallbackData *d) {
+    if (jump_to >= 0) {
+        d->CursorPos = d->SelectionStart = d->SelectionEnd = jump_to < d->BufTextLen ? jump_to : d->BufTextLen;
+        jump_to = -1;
+    }
+    return 0;
+}
+
+static float width_of(const char *a, const char *b) { return a == b ? 0 : igCalcTextSize(a, b, false, -1).x; }
+
+/* Draw the visible lines in colour. ImGui draws the same text invisibly on top, with the caret
+ * and selection. */
+static void draw_text(const PeView *v, ImVec2_c origin, ImVec2_c lo, ImVec2_c hi, float gutter) {
+    ImDrawList *dl = igGetWindowDrawList();
+    const float h = igGetFontSize();
+    int first = (int)((lo.y - origin.y) / h);
+    if (first < 0) first = 0;
+    const char *p = line_start(first + 1);
+    const char *from = p;
+    float y = origin.y + (float)first * h;
+    int line = first + 1;
+    static PeSpan spans[MAX_SPANS];
+    ImDrawList_PushClipRect(dl, (ImVec2_c){lo.x - gutter, lo.y}, hi, true);
+    const char *end = p;
+    for (float yy = y; yy < hi.y && *end; yy += h) {
+        end += strcspn(end, "\n");
+        if (*end) end++;
+    }
+    const int n = pe_highlight(from, (int)(end - from), v->model, spans, MAX_SPANS);
+    int k = 0;
+    for (; p <= end; line++, y += h) {
+        const char *stop = p + strcspn(p, "\n");
+        char number[16];
+        snprintf(number, sizeof number, "%d", line);
+        ImDrawList_AddText_Vec2(dl, (ImVec2_c){lo.x - 8 - width_of(number, number + strlen(number)), y}, ui_color32(UI_DIM), number, NULL);
+        ImDrawList_PushClipRect(dl, lo, hi, true);
+        float x = origin.x;
+        for (const char *q = p; q < stop;) {
+            while (k < n && from + spans[k].start < q) k++;
+            const char *a = k < n ? from + spans[k].start : stop, *b;
+            ImU32 color = ui_color32(UI_TEXT);
+            if (a > q) b = a < stop ? a : stop;
+            else {
+                b = a + spans[k].len;
+                color = ui_color32((UiColor)((int)UI_HL_FIRST + (int)spans[k].style));
+            }
+            ImDrawList_AddText_Vec2(dl, (ImVec2_c){x, y}, color, q, b);
+            x += width_of(q, b);
+            q = b;
+        }
+        ImDrawList_PopClipRect(dl);
+        if (!*stop) break;
+        p = stop + 1;
+        if (p == end && *p) break;
+    }
+    ImDrawList_PopClipRect(dl);
+}
+
+static void underline(const PeDiags *d, UiColor c, ImVec2_c origin, ImVec2_c lo, ImVec2_c hi, const char **tip) {
+    ImDrawList *dl = igGetWindowDrawList();
+    const float h = igGetFontSize();
+    ImDrawList_PushClipRect(dl, lo, hi, true);
+    for (int i = 0; i < d->n; i++) {
+        const PeDiag *m = &d->items[i];
+        if (m->line < 1) continue;
+        const char *p = line_start(m->line);
+        const int len = (int)strcspn(p, "\n");
+        int a = m->col > 0 ? m->col - 1 : 0, b = a + (m->len > 0 ? m->len : 1);
+        if (a > len) a = len;
+        if (b > len) b = len;
+        const float x0 = origin.x + width_of(p, p + a);
+        float x1 = origin.x + width_of(p, p + b);
+        if (x1 < x0 + 6) x1 = x0 + 6; /* a missing piece still needs a mark */
+        const float y = origin.y + (float)m->line * h;
+        ImDrawList_AddLine(dl, (ImVec2_c){x0, y}, (ImVec2_c){x1, y}, ui_color32(c), 2, 0);
+        if (igIsMouseHoveringRect((ImVec2_c){x0, y - h}, (ImVec2_c){x1, y + 2}, false)) *tip = m->msg;
+    }
+    ImDrawList_PopClipRect(dl);
+}
+
+bool pe_editor_draw(PeSession *s) {
+    const ImGuiStyle *style = igGetStyle();
+    igPushFont(ui_font_mono, 0);
+    const float gutter = width_of("0000", (const char *)NULL) + 14;
+    const ImVec2_c at = igGetCursorScreenPos(), room = igGetContentRegionAvail();
+    const ImVec2_c size = {room.x - gutter, room.y > 60 ? room.y : 60};
+    const ImVec2_c a = {at.x + gutter, at.y}, b = {a.x + size.x, a.y + size.y};
+    ImDrawList_AddRectFilled(igGetWindowDrawList(), at, b, ui_color32(UI_FIELD), style->FrameRounding, 0);
+
+    igSetCursorScreenPos(a);
+    if (focus_next && !igIsMouseDown_Nil(ImGuiMouseButton_Left)) { /* a click still in progress would take focus back */
+        igSetKeyboardFocusHere(0);
+        focus_next = false;
+    }
+    const ImGuiID id = igGetID_Str("##model");
+    if (reload_next && igGetActiveID() == id) ImGuiInputTextState_ReloadUserBufAndMoveToEnd(igGetInputTextState(id));
+    reload_next = false;
+    igPushStyleColor_Vec4(ImGuiCol_Text, (ImVec4_c){0, 0, 0, 0});
+    igPushStyleColor_Vec4(ImGuiCol_FrameBg, (ImVec4_c){0, 0, 0, 0});
+    const bool changed = igInputTextMultiline("##model", text, sizeof text, size, ImGuiInputTextFlags_CallbackAlways, on_edit, NULL);
+    igPopStyleColor(2);
+    const bool hovered = igIsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+
+    /* The text lives in a child window of its own; follow its scrolling. */
+    ImVec2_c origin = {a.x + style->FramePadding.x, a.y + style->FramePadding.y}, hi = b;
+    const ImGuiWindow *here = igGetCurrentWindow();
+    for (int i = 0; i < here->DC.ChildWindows.Size; i++) {
+        const ImGuiWindow *w = here->DC.ChildWindows.Data[i];
+        if (w->ChildId != id) continue;
+        origin.y -= w->Scroll.y;
+        hi.x -= w->ScrollbarSizes.x;
+    }
+    if (igGetActiveID() == id) origin.x -= igGetInputTextState(id)->Scroll.x;
+
+    PeView v;
+    pe_session_view(s, &v);
+    draw_text(&v, origin, a, hi, gutter);
+    const char *tip = NULL;
+    if (!dirty && !changed) { /* positions only match the text that was checked */
+        underline(v.hints, UI_WARN, origin, a, hi, &tip);
+        underline(v.errors, UI_ERROR, origin, a, hi, &tip);
+    }
+    igPopFont();
+    if (tip && hovered && igBeginTooltip()) {
+        igPushTextWrapPos(igGetFontSize() * 28);
+        igTextUnformatted(tip, NULL);
+        igPopTextWrapPos();
+        igEndTooltip();
+    }
+
+    if (changed) {
+        dirty = true;
+        changed_at = SDL_GetTicks();
+    }
+    if (dirty && SDL_GetTicks() - changed_at >= CHECK_AFTER_MS) pe_editor_flush(s);
+    return changed;
+}

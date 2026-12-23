@@ -20,5 +20,6 @@ int main(void) {
     suite_stats();
     suite_session();
     suite_examples();
+    suite_highlight();
     return UNITY_END();
 }
