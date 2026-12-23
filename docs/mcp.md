@@ -14,6 +14,8 @@ For Claude Code, with your own two paths:
 
     claude mcp add parameter-estimation -- node /path/to/mcp/server.mjs --allow /path/to/data
 
+Start Claude Code in your data folder, or give it the full path of the file. It looks for files where it was started, and is refused if that is not an allowed folder.
+
 For other clients that start a local server, the usual form is:
 
 ```json
@@ -77,11 +79,11 @@ Data read: 17 rows
   y: output, 17 numbers, 0.937 to 4.953
 ```
 
-Text shows six digits. The structured part of the answer has every value in full, with the model, options and engine version used.
+Text shows six digits. The structured part of the answer has every value in full, with the model, options and engine version used. Some agents, Claude Code among them, read only the structured part. It carries the same verdict, messages and values.
 
 ## Check what your agent tells you
 
-- **The first line says whether the result can be relied on.** After "Not converged" or "Not determined" the answer has values but no standard errors or intervals. An agent should pass that on. If it reports such values as findings, it is wrong.
+- **The result begins by saying whether it can be relied on.** This is the first line of the text, and `status` and `summary` in the structured part. After "Not converged" or "Not determined" the answer has values but no standard errors or intervals. An agent should pass that on. If it reports such values as findings, it is wrong.
 - **Prefer files to pasted tables.** An agent that retypes a long table can change digits. Compare "Data read" with your file: rows, and the smallest and largest number of each column.
 - **Treat files from others with care.** Column and run names from a file reach the agent as text, and someone could write instructions there. The server shows them on one line with control and invisible characters written out, but it cannot tell what they mean.
 

@@ -31,7 +31,8 @@ Known gaps, found in review and not yet fixed:
 - Notes on reading a CSV file name the app's controls ("First row is data"), not the tool's `data_options`.
 - The message about an unknown run does not list the runs.
 - Pictures: letters outside Latin show as `?` in the legend; tick labels repeat when an axis covers a tiny range of large numbers; the legend hides much of a very small picture.
-- Not tried yet with a real agent, nor on Windows or macOS.
+- A run name with invisible characters is written out in results, and `predict` does not accept that written form.
+- Tried with Claude Code on Linux only: a fit with a graph, a model the data cannot determine, and a file with decimal commas. Other agents, Windows and macOS are untested.
 
 ## Stage 2 · Bootstrap · after stage 1
 

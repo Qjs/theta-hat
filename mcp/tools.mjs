@@ -63,9 +63,9 @@ export const TOOLS = [
   {name: 'check_model', title: 'Check a model and its data', annotations,
     description: 'Shows how each name and column was understood, which start values are missing, and errors with their place. Use it before fitting. Works without data too.',
     inputSchema: object({...MODEL, data: DATA}, ['model']),
-    outputSchema: result({inputs: names, outputs: names, sub_equations: names, fixed: list(object({name: text(), value: maybe})), ready: {type: 'boolean'}, why_not: {type: ['string', 'null']}})},
+    outputSchema: result({summary: text(), inputs: names, outputs: names, sub_equations: names, fixed: list(object({name: text(), value: maybe})), ready: {type: 'boolean'}, why_not: {type: ['string', 'null']}})},
   {name: 'fit_model', title: 'Fit a model', annotations,
-    description: 'Least-squares estimates of the parameters with standard errors, intervals and correlations. Use it when the model and the start values are settled. Read the first line of the answer: it says whether the result can be relied on.',
+    description: 'Least-squares estimates of the parameters with standard errors, intervals and correlations. Use it when the model and the start values are settled. Read status and summary first: they say whether the result can be relied on.',
     inputSchema: object(FIT, ['model', 'data']), outputSchema: result(OUTCOME, DETAILS)},
   {name: 'predict', title: 'Predict at new points', annotations,
     description: 'Fits the model, then gives every equation at new input values, with limits for the true curve (confidence) and for one new measurement (prediction). Use it instead of computing predictions yourself. Passing earlier estimates as starts makes it quick.',
@@ -118,6 +118,8 @@ export async function prepare(tool, args, folders) {
 
 /** Names and cells may hold anything. Keep them on their line, and make visible what would not be seen. */
 const clean = s => String(s).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, c => (c === '\n' ? '\\n' : `\\u{${c.codePointAt(0).toString(16)}}`));
+const cleanAll = v => (typeof v === 'string' ? clean(v) : Array.isArray(v) ? v.map(cleanAll)
+  : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, cleanAll(x)])) : v);
 const num = v => (v === null || v === undefined ? 'no value' : String(Number(v.toPrecision(6))));
 const percent = level => `${num(level * 100)}%`;
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -137,18 +139,19 @@ function dataLines(data) {
       c.numbers ? `, ${num(c.minimum)} to ${num(c.maximum)}` : ''}`));
 }
 
+const checkSummary = r => (!r.ok ? `There ${r.errors.length === 1 ? 'is' : 'are'} ${plural(r.errors.length, 'error')}.`
+    : r.ready ? 'Valid and ready to fit.' : `Valid, but not ready to fit: ${r.why_not}`);
+
 function checkLines(r) {
-  const head = !r.ok ? `There ${r.errors.length === 1 ? 'is' : 'are'} ${plural(r.errors.length, 'error')}.`
-    : r.ready ? 'Valid and ready to fit.' : `Valid, but not ready to fit: ${clean(r.why_not)}`;
   const roles = [['Inputs', r.inputs], ['Compared with data', r.outputs], ['Worked out', r.sub_equations],
     ['Parameters', r.parameters.map(p => p.name + (p.per_run ? ' (one for each run)' : '') + (p.start === null ? '' : ` from ${num(p.start)}`))],
     ['Fixed', r.fixed.map(f => `${f.name} = ${num(f.value)}`)]];
-  return [head, ...section('Errors:', r.errors.map(place)), ...section('Warnings:', r.warnings.map(place)),
+  return [r.summary, ...section('Errors:', r.errors.map(place)), ...section('Warnings:', r.warnings.map(place)),
     ...roles.filter(([, n]) => n.length).map(([title, n]) => `${title}: ${n.map(clean).join(', ')}`)];
 }
 
 function fitLines(r) {
-  const lines = [clean(r.summary), ...section('Errors:', r.errors.map(place)), ...section('Warnings:', r.warnings.map(place))];
+  const lines = [r.summary, ...section('Errors:', r.errors.map(place)), ...section('Warnings:', r.warnings.map(place))];
   if (!r.estimates) return lines;
   const sound = r.estimates.some(e => 'standard_error' in e);
   lines.push(...section(sound ? 'Estimates:' : 'Values reached, not to be relied on without the message above:', r.estimates.map(e =>
@@ -181,7 +184,9 @@ export const refusal = message => ({content: [{type: 'text', text: clean(message
 /** Turn what the engine gave into a tool result: text to read first, then the same as values. */
 export function present(tool, outcome, args, files) {
   if (outcome.text !== undefined) return {content: [{type: 'text', text: outcome.text}], isError: false};
-  const r = {...outcome.result, files: files.map(f => f.name),
+  // Some clients show the agent only the values, so these too begin with the verdict and hide nothing.
+  const {status, summary = checkSummary(outcome.result), errors, warnings, model, ...rest} = outcome.result;
+  const r = {...cleanAll({...(status && {status}), summary, errors, warnings, ...rest, files: files.map(f => f.name)}), model,
     data_options: {separator: 'auto', decimal_comma: false, first_row_is_data: false, ...args.data_options}};
   const lines = tool === 'check_model' ? checkLines(r) : [...fitLines(r), ...predictionLines(r)];
   if (r.chart) lines.push(`Graph: ${clean(r.chart.description)}`);
