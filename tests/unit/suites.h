@@ -7,4 +7,6 @@ void suite_model(void);
 void suite_tape(void);
 void suite_sym(void);
 void suite_csv(void);
+void suite_table(void);
+void suite_bind(void);
 #endif

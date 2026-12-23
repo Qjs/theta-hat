@@ -12,5 +12,7 @@ int main(void) {
     suite_tape();
     suite_sym();
     suite_csv();
+    suite_table();
+    suite_bind();
     return UNITY_END();
 }
