@@ -12,4 +12,5 @@ void suite_bind(void);
 void suite_linalg(void);
 void suite_fit(void);
 void suite_nist(void);
+void suite_stats(void);
 #endif

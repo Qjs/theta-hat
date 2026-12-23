@@ -13,6 +13,7 @@ add_executable(pe_tests
     test_linalg.c
     test_fit.c
     test_nist.c
+    test_stats.c
 )
 target_include_directories(pe_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(pe_tests PRIVATE pe_core pe_sym unity::framework)
@@ -26,6 +27,17 @@ if(EMSCRIPTEN)
     add_test(NAME pe.unit COMMAND node ${CMAKE_SOURCE_DIR}/tests/wasm/run.mjs $<TARGET_FILE:pe_tests>)
 else()
     add_test(NAME pe.unit COMMAND pe_tests)
+
+    # Simulated data sets: do 95% intervals hold the truth 95% of the time?
+    add_executable(pe_slow_coverage slow_coverage.c helpers.c nist.c)
+    pe_set_warnings(pe_slow_coverage)
+    target_include_directories(pe_slow_coverage PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_definitions(pe_slow_coverage PRIVATE PE_TEST_DATA="${CMAKE_SOURCE_DIR}/tests/data")
+    target_link_libraries(pe_slow_coverage PRIVATE pe_sym pe_core unity::framework)
+    foreach(kind line decay)
+        add_test(NAME pe.coverage.${kind} COMMAND pe_slow_coverage ${kind})
+        set_tests_properties(pe.coverage.${kind} PROPERTIES LABELS slow)
+    endforeach()
 
     # The same tests with memory and undefined-behaviour checks. Our sources are compiled again;
     # SymEngine is reused as it is.

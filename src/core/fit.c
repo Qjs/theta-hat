@@ -1,5 +1,6 @@
 #include "core/fit.h"
 #include "core/linalg.h"
+#include "core/rng.h"
 
 #include <float.h>
 #include <math.h>
@@ -142,14 +143,6 @@ struct PeFit {
     double *J, *Jt, *r, *rt, *A, *b, *work;
 };
 
-static uint64_t next_random(uint64_t *state) { /* SplitMix64 */
-    uint64_t z = (*state += 0x9E3779B97F4A7C15u);
-    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9u;
-    z = (z ^ (z >> 27)) * 0x94D049BB133111EBu;
-    return z ^ (z >> 31);
-}
-static double uniform(uint64_t *state) { return (double)(next_random(state) >> 11) * 0x1p-53; }
-
 /* Spread extra starts evenly: each parameter's range is cut into as many parts as there are
  * starts, and every part is used once, in random order. */
 static void spread_starts(PeFit *f, uint64_t seed) {
@@ -158,12 +151,12 @@ static void spread_starts(PeFit *f, uint64_t seed) {
     for (int j = 0; j < f->n; j++) {
         for (int k = 0; k < count; k++) order[k] = k;
         for (int k = count - 1; k > 0; k--) {
-            const int o = (int)(next_random(&seed) % (uint64_t)(k + 1)), t = order[k];
+            const int o = (int)(pe_random(&seed) % (uint64_t)(k + 1)), t = order[k];
             order[k] = order[o];
             order[o] = t;
         }
         for (int k = 0; k < count; k++) {
-            const double part = (order[k] + uniform(&seed)) / count;
+            const double part = (order[k] + pe_random_unit(&seed)) / count;
             f->seeds[k * f->n + j] = fmin(f->hi[j], fmax(f->lo[j], f->lo[j] * (1 - part) + f->hi[j] * part));
         }
     }

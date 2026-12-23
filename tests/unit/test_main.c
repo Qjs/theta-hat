@@ -17,5 +17,6 @@ int main(void) {
     suite_linalg();
     suite_fit();
     suite_nist();
+    suite_stats();
     return UNITY_END();
 }
