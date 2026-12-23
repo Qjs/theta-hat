@@ -43,22 +43,86 @@ static bool number_field(const char *param, Field f, f64 *v, bool needed) {
     return true;
 }
 
-static void cell_number(int column, f64 v, const char *format) {
-    char text[40];
-    if (!igTableSetColumnIndex(column)) return;
-    if (isfinite(v)) snprintf(text, sizeof text, format, v);
-    igTextUnformatted(isfinite(v) ? text : "-", NULL);
+/* ---- results: a report to read, not cells to edit ---- */
+
+static f32 width_of(const char *a, const char *b) { return igCalcTextSize(a, b, false, -1).x; }
+
+static f32 button_width(const char *label) { return width_of(label, NULL) + 2 * igGetStyle()->FramePadding.x; }
+
+static void rule(f32 x, f32 width, f32 thick) {
+    const f32 y = igGetCursorScreenPos().y;
+    ImDrawList_AddLine(igGetWindowDrawList(), (ImVec2_c){x, y}, (ImVec2_c){x + width, y}, ui_color32(UI_DIM), thick, 0);
+    igDummy((ImVec2_c){width, 1});
 }
 
-static void estimate(const PeView *v, int i) {
-    cell_number(4, v->params[i], "%.6g");
-    if (!v->stats || !v->stats->intervals_ok) return;
-    cell_number(5, v->stats->se[i], "%.3g");
-    if (!igTableSetColumnIndex(6)) return;
-    char text[80];
-    snprintf(text, sizeof text, "%.6g to %.6g", v->stats->lo[i], v->stats->hi[i]);
-    igTextUnformatted(text, NULL);
+/* Three columns between thin rules, with the plus-minus signs under each other. */
+static void results_report(const PeView *v) {
+    const PeProblem p = {v->model, v->tape, v->data};
+    const int n = pe_problem_nfree(&p);
+    const bool sound = v->stats && v->stats->intervals_ok;
+    const f32 gap = 2 * igGetFontSize();
+    char level[40];
+    snprintf(level, sizeof level, "%g%% CI (lower, upper)", v->level * 100);
+    const char *const titles[] = {"Parameter", sound ? "Estimate ± SE" : "Value reached", sound ? level : ""};
+    PeReportRow r;
+    f32 names = width_of(titles[0], NULL), value = 0, error = 0, interval = width_of(titles[2], NULL);
+    for (int i = 0; i < n; i++) {
+        pe_report_row(v, i, &r);
+        const char *sign = strstr(r.estimate, " ±");
+        names = MAX(names, width_of(r.label, NULL));
+        value = MAX(value, width_of(r.estimate, sign));
+        if (sign) error = MAX(error, width_of(sign, NULL));
+        interval = MAX(interval, width_of(r.interval, NULL));
+    }
+    const f32 x = igGetCursorPosX(), middle = x + names + gap, last = middle + MAX(value + error, width_of(titles[1], NULL)) + gap;
+    const f32 left = igGetCursorScreenPos().x, width = last + interval - x;
+    rule(left, width, 1.5f);
+    igTextUnformatted(titles[0], NULL);
+    igSameLine(middle, 0);
+    igTextUnformatted(titles[1], NULL);
+    igSameLine(last, 0);
+    igTextUnformatted(titles[2], NULL);
+    rule(left, width, 1);
+    for (int i = 0; i < n; i++) {
+        pe_report_row(v, i, &r);
+        const char *sign = strstr(r.estimate, " ±");
+        igTextUnformatted(r.label, NULL);
+        igSameLine(middle + value - width_of(r.estimate, sign), 0);
+        igTextUnformatted(r.estimate, NULL);
+        igSameLine(last, 0);
+        igTextUnformatted(r.interval, NULL);
+    }
+    rule(left, width, 1.5f);
 }
+
+static void save_or_copy(const PeSession *s, bool copy) {
+    char *text = pe_report(s, true, INT_MAX);
+    if (text && copy) igSetClipboardText(text);
+    else if (text) pe_files_save("results.txt", text);
+    free(text);
+}
+
+static void results_tab(const PeView *v) {
+    if (!v->params) {
+        ui_text(UI_DIM, "The fitted parameters appear here after a fit.");
+        return;
+    }
+    if (!(v->stats && v->stats->intervals_ok)) {
+        char why[400];
+        snprintf(why, sizeof why, "Do not rely on these values. No intervals: %s",
+                 v->stats && v->stats->why_not[0] ? v->stats->why_not : "the fit did not finish.");
+        ui_text(UI_WARN, why);
+    }
+    if (igBeginChild_Str("report", (ImVec2_c){0, 0}, 0, ImGuiWindowFlags_HorizontalScrollbar)) {
+        const ImGuiStyle *style = igGetStyle();
+        igPushStyleVar_Vec2(ImGuiStyleVar_ItemSpacing, (ImVec2_c){style->ItemSpacing.x, style->ItemSpacing.y / 2});
+        results_report(v);
+        igPopStyleVar(1);
+    }
+    igEndChild();
+}
+
+/* ---- starts and bounds: what the user sets ---- */
 
 static void use_estimates(PeSession *s, const PeView *v) {
     const PeProblem p = {v->model, v->tape, v->data};
@@ -73,87 +137,92 @@ static void use_estimates(PeSession *s, const PeView *v) {
     pe_session_params_changed(s, false);
 }
 
-bool pe_params_pane_draw(PeSession *s) {
-    PeView v;
-    pe_session_view(s, &v);
-    const int n = pe_session_nparam(s);
-    if (!n) {
-        ui_text(UI_DIM, "The parameters in your model appear here.");
-        return false;
-    }
+static bool starts_tab(PeSession *s) {
     bool changed = false, bounds = false;
-    igBeginDisabled(!v.params);
-    if (igButton("Use estimates as starts", (ImVec2_c){0, 0})) {
-        use_estimates(s, &v);
-        refused[0] = 0;
-        changed = true;
-        pe_session_view(s, &v);
-    }
-    ui_same_line();
-    if (igButton("Save results", (ImVec2_c){0, 0})) {
-        char *text = pe_report(s, true, INT_MAX);
-        if (text) pe_files_save("results.txt", text);
-        free(text);
-    }
-    ui_same_line();
-    if (igButton("Copy results", (ImVec2_c){0, 0})) {
-        char *text = pe_report(s, true, INT_MAX);
-        if (text) igSetClipboardText(text);
-        free(text);
-    }
-    igEndDisabled();
     if (refused[0]) ui_text(UI_ERROR, refused);
-    if (v.params && !(v.stats && v.stats->intervals_ok)) {
-        char why[360];
-        snprintf(why, sizeof why, "No intervals: %s", v.stats && v.stats->why_not[0] ? v.stats->why_not : "the fit did not finish.");
-        ui_text(UI_WARN, why);
-    }
     const f32 room = igGetContentRegionAvail().y, em = igGetFontSize();
-    if (!igBeginTable("parameters", 7, ImGuiTableFlags_Borders | ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable,
+    if (!igBeginTable("parameters", 4, ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY,
                       (ImVec2_c){0, MAX(room, 80)}, 0))
         return changed;
-    char interval[40];
-    snprintf(interval, sizeof interval, "%g%% interval", v.level * 100);
-    const char *const titles[] = {"Name", "Start", "Lower", "Upper", "Estimate", "Std. error", interval};
-    static const f32 widths[] = {5.5f, 5, 4.5f, 4.5f, 5.5f, 4.5f, 10.5f};
-    for (int c = 0; c < 7; c++) igTableSetupColumn(titles[c], ImGuiTableColumnFlags_WidthFixed, widths[c] * em, 0);
+    static const char *const titles[] = {"Parameter", "Start", "Lower bound", "Upper bound"};
+    static const f32 widths[] = {8, 7, 7, 7};
+    for (int c = 0; c < 4; c++) igTableSetupColumn(titles[c], ImGuiTableColumnFlags_WidthFixed, widths[c] * em, 0);
     igTableSetupScrollFreeze(1, 1);
     igTableNextRow(ImGuiTableRowFlags_Headers, 0);
-    for (int c = 0; c < 7; c++)
+    for (int c = 0; c < 4; c++)
         if (igTableSetColumnIndex(c)) igTextUnformatted(titles[c], NULL);
-    const bool results = v.params != NULL;
-    const PeProblem p = {v.model, v.tape, v.data};
     igPushStyleColor_Vec4(ImGuiCol_FrameBg, (ImVec4_c){0, 0, 0, 0});
     igPushStyleVar_Float(ImGuiStyleVar_FrameBorderSize, 0);
     igPushStyleVar_Vec2(ImGuiStyleVar_FramePadding, (ImVec2_c){2, 2});
-    for (int k = 0; k < n; k++) {
+    for (int k = 0; k < pe_session_nparam(s); k++) {
         PeParamRow *row = pe_session_param(s, k);
-        const PeSymbol *y = results ? pe_model_find(v.model, row->name) : NULL;
         igPushID_Int(k);
         igTableNextRow(0, 0);
         if (igTableSetColumnIndex(0)) {
             igAlignTextToFramePadding();
             igTextUnformatted(row->name, NULL);
+            if (row->per_run) {
+                ui_same_line();
+                igTextColored(ui_color(UI_DIM), "per run");
+            }
         }
         if (igTableSetColumnIndex(1) && number_field(row->name, FIELD_START, &row->start, true)) changed = true;
         if (igTableSetColumnIndex(2) && number_field(row->name, FIELD_LOWER, &row->lo, false)) changed = bounds = true;
         if (igTableSetColumnIndex(3) && number_field(row->name, FIELD_UPPER, &row->hi, false)) changed = bounds = true;
-        if (y && !row->per_run) estimate(&v, pe_problem_free_index(&p, y->slot, 0));
-        if (row->per_run && !y && igTableSetColumnIndex(4)) ui_text(UI_DIM, "per run");
-        for (int r = 0; y && row->per_run && r < v.data->nrun; r++) {
-            igTableNextRow(0, 0);
-            if (igTableSetColumnIndex(0)) {
-                igIndent(em);
-                igTextUnformatted(v.data->run_names[r], NULL);
-                igUnindent(em);
-            }
-            estimate(&v, pe_problem_free_index(&p, y->slot, r));
-        }
         igPopID();
     }
     igPopStyleVar(2);
     igPopStyleColor(1);
     igEndTable();
-    if (changed) pe_session_params_changed(s, bounds); /* last: it replaces what v points to */
+    if (changed) pe_session_params_changed(s, bounds); /* last: it replaces the rows */
+    return changed;
+}
+
+bool pe_params_pane_draw(PeSession *s) {
+    static bool had_results; /* a new result comes to the front, and leaves when it goes */
+    PeView v;
+    pe_session_view(s, &v);
+    if (!pe_session_nparam(s)) {
+        had_results = false;
+        ui_text(UI_DIM, "The parameters in your model appear here.");
+        return false;
+    }
+    const bool results = v.params != NULL, turned = results != had_results;
+    had_results = results;
+    bool changed = false;
+    int front = 0;
+    const ImVec2_c at = igGetCursorScreenPos();
+    const f32 right = at.x + igGetContentRegionAvail().x, space = igGetStyle()->ItemSpacing.x;
+    const f32 saving = button_width("Copy results") + space + button_width("Save results"), using = button_width("Use estimates as starts");
+    /* The buttons sit at the end of the row of tabs, or on a row above it in a narrow pane. */
+    const bool narrow = right - at.x < button_width("Starts and bounds") + button_width("Results") + MAX(saving, using) + 3 * space;
+    if (results && narrow) igDummy((ImVec2_c){1, igGetFrameHeight()});
+    if (!igBeginTabBar("tabs", 0)) return false;
+    if (igBeginTabItem("Starts and bounds", NULL, turned && !results ? ImGuiTabItemFlags_SetSelected : 0)) {
+        changed = starts_tab(s);
+        front = 1;
+        pe_session_view(s, &v); /* an edit removes old results */
+        igEndTabItem();
+    }
+    if (igBeginTabItem("Results", NULL, turned && results ? ImGuiTabItemFlags_SetSelected : 0)) {
+        results_tab(&v);
+        front = 2;
+        igEndTabItem();
+    }
+    igEndTabBar();
+    if (!v.params) return changed;
+    if (front == 1) {
+        igSetCursorScreenPos((ImVec2_c){narrow ? at.x : right - using, at.y});
+        if (igButton("Use estimates as starts", (ImVec2_c){0, 0})) {
+            use_estimates(s, &v);
+            refused[0] = 0;
+            changed = true;
+        }
+    } else if (front == 2) {
+        igSetCursorScreenPos((ImVec2_c){narrow ? at.x : right - saving, at.y});
+        if (igButton("Copy results", (ImVec2_c){0, 0})) save_or_copy(s, true);
+        ui_same_line();
+        if (igButton("Save results", (ImVec2_c){0, 0})) save_or_copy(s, false);
+    }
     return changed;
 }

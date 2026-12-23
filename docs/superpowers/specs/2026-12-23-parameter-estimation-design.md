@@ -216,7 +216,7 @@ Checks happen at two points, because a file can be well formed and still not sui
 - The model text defines equations, fixed values, per-run parameters and the objective. Start values and bounds live in the parameter table and survive edits by name.
 - The model is checked shortly after typing stops. Fitting starts only on request.
 - The Derivatives view shows each symbolic derivative.
-- Data loading follows section 5. Projects save as one JSON file with model text, data, starts, bounds, seed and settings. Results are saved or copied as text to read: estimates as value ± one standard error with their CI, and predictions at the measurements with CI and PI. ± is the standard error, not the interval, so a value can be pasted into tools that read it as a standard uncertainty. (Changed from CSV on 2026-12-23.)
+- Data loading follows section 5. Projects save as one JSON file with model text, data, starts, bounds, seed and settings. Results are saved or copied as text to read: estimates as value ± one standard error (CI lower, CI upper), on screen in the same form and apart from the start values and bounds, and predictions at the measurements with CI and PI. ± is the standard error, not the interval, so a value can be pasted into tools that read it as a standard uncertainty. (Changed from CSV on 2026-12-23.)
 - An Examples menu lists the bundled examples. Synthetic data is labelled as such.
 
 ## 8a. Agent access through MCP

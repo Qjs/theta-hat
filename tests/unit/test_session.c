@@ -180,19 +180,25 @@ static void test_report_of_a_line(void) {
     TEST_ASSERT_EQUAL_STRING_LEN("y = a*x + b\n\nConverged after ", text, 29);
     free(text);
     report_has(s, 10, "5 measurements, 3 degrees of freedom.\n");
-    report_has(s, 10, "\nParameters (± is one standard error)\n"
-                      "  a = 1.990 ± 0.060   95% CI  1.800 to 2.180\n"
-                      "  b = 1.05 ± 0.20     95% CI  0.42 to 1.68\n");
+    report_has(s, 10, "\nParameters: estimate ± standard error (95% CI)\n"
+                      "  a = 1.990 ± 0.060  (1.800, 2.180)\n"
+                      "  b = 1.05 ± 0.20    (0.42, 1.68)\n");
+    PeView v = view(s);
+    PeReportRow row;
+    pe_report_row(&v, 0, &row);
+    TEST_ASSERT_EQUAL_STRING("a", row.label);
+    TEST_ASSERT_EQUAL_STRING("1.990 ± 0.060", row.estimate);
+    TEST_ASSERT_EQUAL_STRING("(1.800, 2.180)", row.interval);
     report_has(s, 10, "\nPredictions at the measurements\n"
                       "  x  y measured  y predicted  95% CI          95% PI\n"
-                      "  1  3.1         3.04         2.57 to 3.51    2.28 to 3.80\n");
+                      "  1  3.1         3.04         (2.57, 3.51)    (2.28, 3.80)\n");
     report_has(s, 10, "\nResidual standard deviation: 0.1889\n");
     report_lacks(s, "more");
     report_has(s, 2, "\n  3 more measurements are not listed.\n");
     pe_session_set_level(s, 0.90);
     report_has(s, 10, "90% PI");
     text = pe_report(s, false, 0);
-    TEST_ASSERT_EQUAL_STRING_LEN("Parameters (", text, 12);
+    TEST_ASSERT_EQUAL_STRING_LEN("Parameters: ", text, 12);
     TEST_ASSERT_NULL_MESSAGE(strstr(text, "Predictions"), text);
     free(text);
     pe_session_free(s);
@@ -213,7 +219,7 @@ static void test_report_predictions_share_decimals(void) {
         char x[20], y[20], fit[20], lo[20];
         TEST_ASSERT_EQUAL_INT(4, sscanf(p, "%19s %19s %19s %19s", x, y, fit, lo));
         TEST_ASSERT_EQUAL_INT_MESSAGE(3, strlen(strchr(fit, '.') + 1), text);
-        TEST_ASSERT_EQUAL_INT_MESSAGE(3, strlen(strchr(lo, '.') + 1), text);
+        TEST_ASSERT_EQUAL_INT_MESSAGE(4, strlen(strchr(lo, '.') + 1), text); /* and a comma */
     }
     TEST_ASSERT_EQUAL_INT(7, rows);
     free(text);
@@ -323,6 +329,10 @@ static void test_session_unfinished_fit_has_no_intervals(void) {
     TEST_ASSERT_EQUAL_INT(PE_FIT_MAX_ITER, v.fit_status);
     TEST_ASSERT_NOT_NULL(v.params);
     TEST_ASSERT_NULL(v.stats);
+    PeReportRow row;
+    pe_report_row(&v, 0, &row);
+    TEST_ASSERT_NULL(strstr(row.estimate, "±"));
+    TEST_ASSERT_EQUAL_STRING("", row.interval);
     report_has(s, 10, "Stopped after 2 steps without settling.");
     report_lacks(s, "±");
     report_lacks(s, " CI");

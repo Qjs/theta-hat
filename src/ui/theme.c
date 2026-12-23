@@ -86,18 +86,21 @@ void ui_theme_set(bool dark) {
     p->Colors[ImPlotCol_LegendBorder] = line;
 }
 
-static ImFont *font(const u8 *data, u32 size) {
+/* more: add only the characters the font before it lacks. */
+static ImFont *font(const u8 *data, u32 size, bool more) {
     ImFontConfig *cfg = ImFontConfig_ImFontConfig();
     cfg->FontDataOwnedByAtlas = false;
+    cfg->MergeMode = more;
     ImFont *f = ImFontAtlas_AddFontFromMemoryTTF(igGetIO_Nil()->Fonts, (void *)(size_t)data, (int)size, 0, cfg, NULL);
     ImFontConfig_destroy(cfg);
     return f;
 }
 
 void ui_theme_init(f32 scale) {
-    ui_font_body = font(pe_font_body, pe_font_body_size);
-    ui_font_title = font(pe_font_title, pe_font_title_size);
-    ui_font_mono = font(pe_font_mono, pe_font_mono_size);
+    ui_font_body = font(pe_font_body, pe_font_body_size, false);
+    font(pe_font_title, pe_font_title_size, true); /* the body font has no plus-minus sign */
+    ui_font_title = font(pe_font_title, pe_font_title_size, false);
+    ui_font_mono = font(pe_font_mono, pe_font_mono_size, false);
     ImGuiStyle *s = igGetStyle();
     s->FontSizeBase = 15.0f;
     s->WindowRounding = s->ChildRounding = 0;

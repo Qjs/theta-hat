@@ -170,8 +170,8 @@ function predictionLines(r) {
     const at = [...Object.entries(p.inputs).map(([k, v]) => `${k} = ${num(v)}`), ...(p.run === null ? [] : [`run ${clean(p.run)}`])];
     return `  ${at.join(', ') || 'no inputs'}: ${p.equations.map(q => {
       const limits = [];
-      if ('confidence_lower' in q) limits.push(`${percent(r.level)} CI ${num(q.confidence_lower)} to ${num(q.confidence_upper)}`);
-      if ('prediction_lower' in q) limits.push(`${percent(r.level)} PI ${num(q.prediction_lower)} to ${num(q.prediction_upper)}`);
+      if ('confidence_lower' in q) limits.push(`${percent(r.level)} CI ${num(q.confidence_lower)}, ${num(q.confidence_upper)}`);
+      if ('prediction_lower' in q) limits.push(`${percent(r.level)} PI ${num(q.prediction_lower)}, ${num(q.prediction_upper)}`);
       return `${q.equation} = ${num(q.value)}${limits.length ? `  (${limits.join('; ')})` : ''}`;
     }).join(', ')}`;
   }));

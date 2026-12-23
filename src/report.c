@@ -57,7 +57,7 @@ void pe_format_estimate(f64 value, f64 se, char *out, size_t cap) {
 
 static void format_range(Style s, f64 lo, f64 hi, char *out, size_t cap) {
     char a[NUMBER], b[NUMBER];
-    if (isfinite(lo) && isfinite(hi)) snprintf(out, cap, "%s to %s", number(s, lo, a, sizeof a), number(s, hi, b, sizeof b));
+    if (isfinite(lo) && isfinite(hi)) snprintf(out, cap, "(%s, %s)", number(s, lo, a, sizeof a), number(s, hi, b, sizeof b));
     else snprintf(out, cap, "no value");
 }
 
@@ -104,32 +104,42 @@ static void one_line(const char *s, char *out, size_t cap) {
 
 /* ---- the report ------------------------------------------------------------------ */
 
+void pe_report_row(const PeView *v, int i, PeReportRow *out) {
+    const PeProblem p = {v->model, v->tape, v->data};
+    int run = -1;
+    const char *name = v->model->sym[v->model->param_sym[pe_problem_slot(&p, i, &run)]].name;
+    char label[PE_NAME_CAP];
+    one_line(run >= 0 ? v->data->run_names[run] : "", label, sizeof label);
+    snprintf(out->label, sizeof out->label, run >= 0 ? "%s [%s]" : "%s", name, label);
+    out->interval[0] = 0;
+    if (!v->stats || !v->stats->intervals_ok) {
+        snprintf(out->estimate, sizeof out->estimate, "%.6g", v->params[i]);
+        return;
+    }
+    const PeStats *s = v->stats;
+    pe_format_estimate(v->params[i], s->se[i], out->estimate, sizeof out->estimate);
+    format_range(style_for(v->params[i], s->se[i]), s->lo[i], s->hi[i], out->interval, sizeof out->interval);
+}
+
 static void parameters(PeText *t, const PeView *v, bool sound) {
     const PeProblem p = {v->model, v->tape, v->data};
     Columns c = {.text = t};
-    pe_text_put(t, "%s\n", sound ? "Parameters (± is one standard error)" : "Values reached, not to be relied on without the message above");
+    PeReportRow r;
+    int widest = 0;
+    for (int i = 0; i < pe_problem_nfree(&p); i++) {
+        pe_report_row(v, i, &r);
+        widest = MAX(widest, visible(r.label));
+    }
+    if (sound) pe_text_put(t, "Parameters: estimate ± standard error (%g%% CI)\n", v->level * 100);
+    else pe_text_put(t, "Values reached, not to be relied on without the message above\n");
     for (int pass = 0; pass < 2; pass++) {
         c.writing = pass;
         for (int i = 0; i < pe_problem_nfree(&p); i++) {
-            int run = -1;
-            const char *name = v->model->sym[v->model->param_sym[pe_problem_slot(&p, i, &run)]].name;
-            char text[2 * PE_NAME_CAP + 2 * CELL], label[PE_NAME_CAP], amount[CELL];
-            if (sound) pe_format_estimate(v->params[i], v->stats->se[i], amount, sizeof amount);
-            else snprintf(amount, sizeof amount, "%.6g", v->params[i]);
-            one_line(run >= 0 ? v->data->run_names[run] : "", label, sizeof label);
-            snprintf(text, sizeof text, run >= 0 ? "%s [%s]" : "%s", name, label);
-            /* names are padded before the equals sign */
-            const int n = visible(text);
-            if (!c.writing) c.width[MAX_COLUMNS - 1] = MAX(c.width[MAX_COLUMNS - 1], n);
-            const size_t used = strlen(text);
-            snprintf(text + used, sizeof text - used, "%*s = %s", c.width[MAX_COLUMNS - 1] - n, "", amount);
+            char text[sizeof r.label * 2 + sizeof r.estimate];
+            pe_report_row(v, i, &r);
+            snprintf(text, sizeof text, "%s%*s = %s", r.label, widest - visible(r.label), "", r.estimate);
             cell(&c, text);
-            if (sound) {
-                char range[CELL], interval[CELL + 32];
-                format_range(style_for(v->params[i], v->stats->se[i]), v->stats->lo[i], v->stats->hi[i], range, sizeof range);
-                snprintf(interval, sizeof interval, " %g%% CI  %s", v->level * 100, range);
-                cell(&c, interval);
-            }
+            if (sound) cell(&c, r.interval);
             end_row(&c);
         }
     }

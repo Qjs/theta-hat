@@ -129,9 +129,11 @@ objective least_squares weights w
 
 ## Reading the results
 
+After a fit, the Results tab of the Parameters pane lists each parameter as estimate ± standard error, then the lower and upper limit of its confidence interval, such as 4.012 ± 0.071 (3.860, 4.164). Start values and limits for the fit are in the tab beside it.
+
 Save results writes a text file, and Copy results puts the same text on the clipboard. It has the model, how the fit went, the parameters and the predictions.
 
-- 4.012 ± 0.071 is an estimate and one standard error. It is not an interval: the 95% interval is about twice as wide on each side, and more with few data.
+- ± is followed by one standard error. It is not the interval: the 95% interval is about twice as wide on each side, and more with few data.
 - CI is the confidence interval, for the true value of a parameter or of the curve.
 - PI is the prediction interval, for one new measurement. Parameters have none. With weights it is left out, because the weight of a new measurement is not known.
 - Estimates are rounded to match their standard error, which has two significant digits.
