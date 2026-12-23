@@ -1,3 +1,3 @@
 # First agent prompt
 
-Read AGENTS.md, README.md and docs/BACKLOG.md. Inspect the repository and run the baseline checks. Implement PE-001 only. Begin with a failing test for stale results after a failed fit. Keep the existing browser workflow operational. Verify both native C and the compiled WebAssembly, document the new API, and report test results and limitations. Leave the changes in the working tree for review.
+Read AGENTS.md, README.md and docs/BACKLOG.md, then the design in docs/superpowers/specs. Build and run the native and web tests before changing anything. Take the first stage in the backlog that is approved and not blocked, and write its plan before its code. Keep the existing app working at every step. Verify native and WebAssembly results, update the docs, and report test results and limitations.

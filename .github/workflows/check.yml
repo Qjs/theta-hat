@@ -2,6 +2,9 @@ name: Check
 on: [push, pull_request]
 permissions:
   contents: read
+env:
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  CCACHE_MAXSIZE: 400M
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -15,3 +18,51 @@ jobs:
           python-version: '3.12'
       - run: python3 -m pip install ziglang==0.13.0
       - run: make check
+
+  native:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - run: sudo apt-get update && sudo apt-get install -y ccache
+      # SymEngine takes minutes to compile. The key changes with its commit and our build flags.
+      - run: echo "SYMENGINE=$(git rev-parse HEAD:external/symengine)" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: native-${{ env.SYMENGINE }}-${{ hashFiles('CMakeLists.txt') }}
+          restore-keys: native-${{ env.SYMENGINE }}-
+      # Ubuntu has no SDL3 package here, so this job builds the engine and tests only.
+      - run: >
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DPE_APP=OFF -DPE_WARNINGS_AS_ERRORS=ON
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+      - run: cmake --build build -j4
+      - run: ctest --test-dir build --output-on-failure -j4
+
+  web:
+    runs-on: ubuntu-latest
+    env:
+      EM_COMPILER_WRAPPER: ccache
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: sudo apt-get update && sudo apt-get install -y ccache
+      - run: |
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install 5.0.0
+          "$RUNNER_TEMP/emsdk/emsdk" activate 5.0.0
+          echo "$RUNNER_TEMP/emsdk/upstream/emscripten" >> "$GITHUB_PATH"
+      - run: echo "SYMENGINE=$(git rev-parse HEAD:external/symengine)" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: web-5.0.0-${{ env.SYMENGINE }}-${{ hashFiles('CMakeLists.txt') }}
+          restore-keys: web-5.0.0-${{ env.SYMENGINE }}-
+      - run: emcmake cmake -S . -B build-web -DCMAKE_BUILD_TYPE=Release -DPE_WARNINGS_AS_ERRORS=ON
+      - run: cmake --build build-web -j4
+      - run: ctest --test-dir build-web --output-on-failure -j4

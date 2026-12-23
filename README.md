@@ -1,37 +1,72 @@
 # Parameter Estimation · QED Laboratory
 
-Fit two-column data locally in a browser. C99 implements the numerical core, CSV reader, result markup and SVG plot. The browser supplies controls, file access and a small ES module loader. No server computation, bundler, npm dependencies or telemetry.
+Fit your own equations to your own data, in the browser. Type a model, load a CSV file, and get estimates with confidence and prediction intervals, residuals and sensitivities. Everything runs on your computer: there is no server, no account and no telemetry.
 
-## Quick start
+    rate = Vmax*substrate/(Km_app + substrate)
+    Km_app = Km*(1 + inhibitor/Ki)
 
-The starter archive includes a compiled web/fit.wasm for immediate preview. From its root run:
+Names that match a data column are inputs or measurements. Every other name is a parameter to fit. Nothing in the program is specific to one field; the four bundled examples are only examples.
 
-    python3 -m http.server 8080 --bind 127.0.0.1 --directory web
+## Build
 
-Open http://127.0.0.1:8080. The example loads automatically. Choose a model and paste values or select a file. Edit values and press Fit model to refit.
+You need CMake 3.25 or newer, a C17 and C++17 compiler, Node 22 or newer for the web tests, and an internet connection for the first build, which downloads two Boost header libraries with fixed checksums.
 
-## Build and verify
+    git submodule update --init --recursive
 
-On Linux install make, a native C compiler, Python 3 with venv and Node 22+. Zig provides the C cross-compiler and WASI libc. All application computation is C.
+**Web app.** Install [Emscripten](https://emscripten.org) 5.0.0 and activate it, then:
 
-    python3 -m venv .venv
-    . .venv/bin/activate
-    python3 -m pip install ziglang==0.13.0
-    make -B check
-    make serve
+    emcmake cmake -S . -B build-web -DCMAKE_BUILD_TYPE=Release
+    cmake --build build-web -j4
+    ctest --test-dir build-web --output-on-failure
+    python3 -m http.server 8123 --bind 127.0.0.1 --directory build-web
 
-With an existing Zig 0.13.0 install use make ZIG=zig check and make ZIG=zig serve. The first build may take a minute. The generated WASM is gitignored. Run make after cloning and deploy the resulting web/ directory to any static host over HTTPS or localhost.
+Open http://127.0.0.1:8123/parameter-estimation.html. To publish the app, copy `parameter-estimation.html`, `.js` and `.wasm` to any static host, together with the licence texts named in [docs/third-party.md](docs/third-party.md). The three files are about 1 MB compressed.
 
-## Data and models
+**Desktop app and tests.** Install SDL3 and OpenGL development files, then:
 
-Use unquoted numeric x,y pairs with an optional literal x,y header on the first line. Blank lines and CRLF work. Limits are 128 KiB, 2048 rows, magnitude up to 1e50 and x span at least 1e-50. Use ordinary engineering units and rescale extreme data. All rows have equal weight.
+    cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+    cmake --build build -j4
+    ctest --test-dir build --output-on-failure
+    ./build/parameter-estimation
 
-- Line uses y = a x + b.
-- Decay uses y = a exp(−k(x − x₀)) + b, where x₀ is the minimum observed x. Amplitude may be negative. k has units of inverse x.
-- SSE is the sum of squared vertical residuals. RMSE is sqrt(SSE/n).
+Add `-DPE_APP=OFF` to build only the tests, which need no SDL3. `ctest -L slow` runs the interval coverage simulations and `ctest -LE slow` leaves them out. SymEngine takes a few minutes to compile the first time.
 
-The decay solver evaluates 97 logarithmically spaced rates over 0.001 ≤ k · span(x) ≤ 1000. Each trial fits a and b analytically. A ternary search refines the best neighborhood. This is a bounded heuristic. Flat profiles, nearly coincident x values or a poor model can give misleading coefficients even with small residuals. A boundary warning is only one diagnostic. No uncertainty estimates yet.
+## Use
+
+1. Type a model, or pick one from the Examples menu.
+2. Open, drop or paste a CSV file. A preview shows how it will be read before anything changes.
+3. Give each parameter a start value, and bounds if you have them.
+4. Press Fit.
+
+Help in the app, also in [help/data-format.md](help/data-format.md) and [help/model-language.md](help/model-language.md), defines the file format and model language with examples of what works and what is refused. The tests run every one of those examples.
+
+## What it does
+
+- Exact derivatives of your equations, worked out by SymEngine and shown in the Derivatives tab.
+- Weighted or unweighted least squares by Levenberg–Marquardt with bounds, several equations at once, and parameters shared between runs or separate for each.
+- Standard errors and 80 to 99% intervals for parameters. Pointwise confidence bands for curves and sub-equations, and prediction bands for measurements.
+- A plain statement when the data cannot determine a parameter, naming the parameters involved, and no intervals in that case.
+
+## Limits
+
+- Files up to 8 MB, 10,000 rows, 256 columns, 32 files at a time.
+- 64 fitted parameters, 32 inputs, 64 equations.
+- Intervals are linearized. They assume the model is right and that errors are independent, normal and of equal variance after weighting. For strongly curved models or few data they are approximate.
+- A fit finds a minimum near its start values, which need not be the best one. Try other starts if the curve looks wrong.
+- No parameter bounds are applied to the intervals, and none are shown for an estimate that sits on a bound.
+- Built for a desktop-size window. Needs a browser with WebGL 2 and WebAssembly exceptions; tested in Chromium and Firefox on Linux.
+
+Not supported yet: bootstrap intervals, likelihood objectives and censored values, differential equations, project files. See [docs/BACKLOG.md](docs/BACKLOG.md).
+
+## The original demo
+
+The first line-and-decay demo is still here until the new app is accepted. It lives in `src/app.c`, `src/fit.*`, `web/index.html`, `web/main.mjs` and `web/bridge.mjs`, and shares no code with the new app. With Zig 0.13.0 or newer:
+
+    make ZIG=zig -B check
+    make ZIG=zig serve
+
+It fits x,y pairs to y = a x + b or y = a exp(−k(x − x₀)) + b and gives no uncertainty estimates.
 
 ## Development
 
-Start with AGENTS.md and docs/BACKLOG.md. The first task adds a structured result API before extending the model language. Keep any existing repository instructions when integrating this starter.
+Start with [AGENTS.md](AGENTS.md) and [docs/BACKLOG.md](docs/BACKLOG.md). The design is in [docs/superpowers/specs](docs/superpowers/specs).

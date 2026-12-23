@@ -1,36 +1,47 @@
 # Implementation queue
 
-Baseline implemented in the starter: CSV, line, profiled exponential fit, observed points and fitted curve, native and WASM tests.
+The design and the reasons for this order are in `docs/superpowers/specs/2026-12-23-parameter-estimation-design.md`. Each stage ships something usable and gets its own plan before work starts.
 
-## PE-001 · Structured fit results · ready
+## Stage 1 · Algebraic models in the browser · built, awaiting acceptance
 
-Expose a versioned C API for fit results independent of HTML. Preserve the existing browser demo. Add a status enum, sample count, model, parameter values, reference x, SSE, RMSE and boundary flag. Specify validity on failure. Provide WASM scalar accessors or a documented serialized format so consumers need no compiler struct offsets.
+Editor, CSV import, SymEngine derivatives, least squares, identifiability, sensitivities, linearized intervals and plots.
 
-- Use x,y pairs (0,1), (1,3), (2,5) for a=2, b=1 and zero SSE.
-- Use (0,5), (1,3), (2,2), (3,1.5) for a=4, b=1 and k=ln(2). Test coefficients within 1e-8 absolute in native and WASM tests.
-- A successful fit followed by invalid CSV must expose failure without stale results. Reject unknown models. Verify the existing plot still renders.
-- Exclude parser redesign, new solvers and styling changes.
+*Done when* all four examples and a model typed from scratch fit end to end in a browser with no model-specific code, the chosen NIST problems pass, and redundant parameters are diagnosed.
 
-## PE-002 · Residual diagnostics · after PE-001
+After acceptance, in its own change and only with the owner's agreement: remove the original demo (`src/app.c`, `src/fit.*`, `web/index.html`, `web/main.mjs`, `web/bridge.mjs`, `tests/test.c`, `tests/smoke.mjs`, `Makefile`) and its rules in `AGENTS.md`.
 
-Return observed minus predicted in original row order. Render a second SVG sharing the x range with a zero reference. Handle zero residuals. Verify sum of residual squares against SSE on noisy and unsorted data. Clear both plots on errors.
+## Stage 1b · MCP server · proposed, not approved
 
-## PE-003 · Expression evaluator · independent
+Let an AI agent send data and a model and get back numbers, text and a plot, using the same engine. See section 8a of the design.
 
-Implement a bounded C parser for decimal literals, x, named parameters, parentheses, unary minus, + - * / ^ and exp, log, sin, cos. Compile once into an arena and evaluate repeatedly. Specify right-associative powers, -2^2 = -4 and first-use parameter order. Reject invalid domains, unknown functions and excessive nesting with source offsets. Test native and WASM. No optimizer changes.
+*Done when* an MCP client can check, fit, predict and plot a typed model from a CSV file.
 
-## PE-004 · Forward derivatives · after PE-003
+## Stage 2 · Bootstrap · after stage 1
 
-Evaluate value and derivative for one seeded parameter per pass. Expose Jacobian rows. Compare against analytical derivatives and central differences over valid domains. Document handling of nonpositive bases for powers. Check memory limits and invalid derivatives.
+Background workers without shared memory, residual, case and run resampling, bootstrap bands, project files.
 
-## PE-005 · Nonlinear least squares · after PE-001 and PE-004
+*Done when* coverage tests pass, results match for one and several workers, and the interface stays responsive.
 
-Implement scaled Levenberg–Marquardt with augmented QR, bounded iterations, explicit termination reasons and accepted-step history. Compare synthetic decay fits against the profiled solver. Exercise poor starts, rank deficiency and domain failures. Keep the existing solver selectable.
+## Stage 3 · Likelihood · after stage 2
 
-## PE-006 · Interactive model editor · after PE-005
+Built-in and custom objectives, censored values, parametric bootstrap.
 
-Edit expressions, stable parameter names and initial values. Show parser offsets and convergence status. Preserve initials by name on edits. Test invalid expressions and recovery. Plot only validated finite values.
+*Done when* fitting censored data by `normal` recovers known parameters more accurately in simulation than dropping them.
 
-## PE-007 · Inference · after PE-006
+## Stage 4 · Differential equations · after stage 3
 
-Implement local covariance and pointwise mean confidence and observation prediction intervals under independent homoscedastic Gaussian errors. Document assumptions, n − rank degrees of freedom and linearization. Suppress unsupported inference for rank deficiency, boundary solutions and insufficient degrees of freedom. Benchmark against an independent linear regression fixture.
+CVODES, several states, inputs that vary over time, joint fits.
+
+*Done when* the ODE examples match their closed forms, and runs with constant and time-varying inputs fit together.
+
+## Where the earlier issues went
+
+| Issue | Now |
+|---|---|
+| PE-001 Structured fit results | Stage 1: `PeFit` and `PeView`; results are cleared on any change |
+| PE-002 Residual diagnostics | Stage 1: Residuals tab |
+| PE-003 Expression evaluator | Stage 1: `src/core/lang`, `src/core/tape` |
+| PE-004 Forward derivatives | Stage 1: symbolic derivatives in `src/sym` instead |
+| PE-005 Nonlinear least squares | Stage 1: `src/core/fit` |
+| PE-006 Interactive model editor | Stage 1: `src/ui/editor` |
+| PE-007 Inference | Stage 1: linearized intervals in `src/core/stats`. Stage 2: bootstrap |
