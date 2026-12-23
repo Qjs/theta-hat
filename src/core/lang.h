@@ -54,6 +54,9 @@ void pe_program_free(PeProgram *p);
 /* Evaluate the user's own tree. name_values is indexed by name. Returns false and the node that
  * failed when a needed operation has no finite result. */
 bool pe_direct_eval(const PeProgram *p, int node, const double *name_values, double *out, int *bad_node);
+/* The same, also reporting the largest magnitude met on the way, to judge rounding error. */
+bool pe_direct_eval_scaled(const PeProgram *p, int node, const double *name_values, double *out, int *bad_node,
+                           double *largest);
 
 /* First node of a node's contiguous subtree. */
 int pe_subtree_first(const PeProgram *p, int node);

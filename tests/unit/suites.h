@@ -4,4 +4,6 @@
 void suite_diag(void);
 void suite_lang(void);
 void suite_model(void);
+void suite_tape(void);
+void suite_sym(void);
 #endif

@@ -34,6 +34,7 @@ add_library(pe_core STATIC
     src/core/number.c
     src/core/lang.c
     src/core/model.c
+    src/core/tape.c
 )
 target_include_directories(pe_core PUBLIC src)
 set_target_properties(pe_core PROPERTIES C_STANDARD 99)
@@ -51,6 +52,13 @@ if(NOT PE_CORE_ONLY)
     set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
     set(WITH_SYMENGINE_THREAD_SAFE OFF CACHE BOOL "" FORCE)
     add_subdirectory(external/symengine EXCLUDE_FROM_ALL SYSTEM)
+
+    add_library(pe_sym STATIC src/sym/sym.cpp)
+    set(PE_SYMENGINE_BUILD ${CMAKE_CURRENT_BINARY_DIR}/external/symengine)
+    target_include_directories(pe_sym SYSTEM PRIVATE external/symengine ${PE_SYMENGINE_BUILD}
+        ${PE_SYMENGINE_BUILD}/boost_multiprecision/include)
+    target_link_libraries(pe_sym PUBLIC pe_core PRIVATE symengine)
+    pe_set_warnings(pe_sym)
 endif()
 
 include(CTest)

@@ -9,5 +9,7 @@ int main(void) {
     suite_diag();
     suite_lang();
     suite_model();
+    suite_tape();
+    suite_sym();
     return UNITY_END();
 }

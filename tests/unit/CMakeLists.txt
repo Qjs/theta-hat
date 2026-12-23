@@ -3,9 +3,11 @@ add_executable(pe_tests
     test_diag.c
     test_lang.c
     test_model.c
+    test_tape.c
+    test_sym.c
 )
 target_include_directories(pe_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(pe_tests PRIVATE pe_core unity::framework)
+target_link_libraries(pe_tests PRIVATE pe_core pe_sym unity::framework)
 target_compile_definitions(pe_tests PRIVATE PE_TEST_DATA="${CMAKE_SOURCE_DIR}/tests/data")
 pe_set_warnings(pe_tests)
 

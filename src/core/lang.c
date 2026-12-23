@@ -451,6 +451,13 @@ int pe_subtree_first(const PeProgram *p, int node) {
 }
 
 bool pe_direct_eval(const PeProgram *p, int node, const double *name_values, double *out, int *bad_node) {
+    double largest;
+    return pe_direct_eval_scaled(p, node, name_values, out, bad_node, &largest);
+}
+
+bool pe_direct_eval_scaled(const PeProgram *p, int node, const double *name_values, double *out, int *bad_node,
+                           double *largest) {
+    *largest = 0;
     /* Children precede parents, so one forward pass does it. fault[] carries the first failure
      * upward, and if() drops the failures of the branch it does not take. */
     double v[PE_MAX_NODES];
@@ -496,6 +503,7 @@ bool pe_direct_eval(const PeProgram *p, int node, const double *name_values, dou
         }
         v[k] = r;
         fault[k] = f >= 0 ? f : isfinite(r) ? -1 : i;
+        if (fault[k] < 0 && fabs(r) > *largest) *largest = fabs(r);
     }
     if (fault[node - first] >= 0) {
         *bad_node = fault[node - first];
