@@ -132,9 +132,10 @@ static void on_save(void *user, const char *const *paths, int filter) {
 }
 
 void pe_files_save(const char *name, const char *text) {
-    static const SDL_DialogFileFilter filters[] = {{"CSV", "csv"}};
+    static const SDL_DialogFileFilter csv = {"CSV", "csv"}, txt = {"Text", "txt"};
+    const char *dot = strrchr(name, '.');
     char *copy = SDL_strdup(text);
-    if (copy) SDL_ShowSaveFileDialog(on_save, copy, window, filters, 1, name);
+    if (copy) SDL_ShowSaveFileDialog(on_save, copy, window, dot && !strcmp(dot, ".csv") ? &csv : &txt, 1, name);
 }
 
 static const char *get_clipboard(ImGuiContext *ctx) {

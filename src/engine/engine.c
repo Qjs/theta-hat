@@ -4,6 +4,7 @@
 #include "import.h"
 #include "plot/image.h"
 #include "q_util.h"
+#include "report.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -415,8 +416,8 @@ static void summarize(const PeView *v, const char *status, char *text, size_t ca
     else snprintf(text, cap, "%s", v->note);
 }
 
-/* Without a result only the status and the reason. */
-static bool outcome(PeEngine *e, PeJson *j, const PeView *v, const char *status) {
+/* Without a result only the status and the reason. The report lists at most max_points measurements. */
+static bool outcome(PeEngine *e, PeJson *j, const PeView *v, const char *status, int max_points) {
     char text[400];
     summarize(v, status, text, sizeof text);
     pe_json_str(j, "status", status);
@@ -426,14 +427,18 @@ static bool outcome(PeEngine *e, PeJson *j, const PeView *v, const char *status)
     pe_json_num(j, "seed", e->seed);
     if (!strcmp(status, "failed")) return false;
     estimates(j, v);
+    char *report = pe_report(e->s, false, max_points);
+    if (report) pe_json_str(j, "report", report);
+    else j->failed = true;
+    free(report);
     return true;
 }
 
-static void fit_result(PeEngine *e, PeJson *j) {
+static void fit_result(PeEngine *e, PeJson *j, int max_points) {
     const PeView v = view(e);
     begin(e, j, &v);
     begin_rest(e, j, &v);
-    if (outcome(e, j, &v, status_name(e, &v))) {
+    if (outcome(e, j, &v, status_name(e, &v), max_points)) {
         pe_json_num(j, "sum_of_squares", v.sse);
         pe_json_int(j, "iterations", v.iterations);
         if (v.stats) {
@@ -454,7 +459,7 @@ static void fit_result(PeEngine *e, PeJson *j) {
 }
 
 const char *pe_engine_fit_json(PeEngine *e) {
-    fit_result(e, &e->json);
+    fit_result(e, &e->json, 20);
     return finish(&e->json);
 }
 
@@ -570,7 +575,7 @@ const u8 *pe_engine_chart(PeEngine *e, const PeEngineChart *want) {
 
 const char *pe_engine_chart_json(PeEngine *e) {
     PeJson *j = &e->json;
-    fit_result(e, j);
+    fit_result(e, j, 0);
     if (!e->pixels) {
         pe_json_str(j, "chart", NULL);
         return finish(j);
@@ -632,7 +637,7 @@ const char *pe_engine_predict_json(PeEngine *e) {
     if (good && sound(&v) && m->weight_column >= 0)
         message(j, FROM_FIT, "No limits are given for a new measurement, because its weight is not known.", NULL);
     begin_rest(e, j, &v);
-    outcome(e, j, &v, status);
+    outcome(e, j, &v, status, 0);
     pe_json_open(j, "predictions", '[');
     for (size_t c = 0; c < cells; c++) {
         const Point *at = &e->points[c / neq];

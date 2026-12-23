@@ -73,7 +73,7 @@ test('every example fits and finds the truth', async () => {
 
 test('a fit reads well as text', async () => {
   const r = await call('fit_model', LINE);
-  assert.match(r.text, /^  a = 1\.99 {2}\(standard error 0\.0\d+, 95% interval 1\.\d+ to 2\.\d+\)$/m);
+  assert.match(r.text, /^  a = 1\.990 ± 0\.060 +95% CI {2}1\.800 to 2\.180$/m);
   assert.match(r.text, /5 rows/);
   assert.match(r.text, /^  x: input, 5 numbers, 1 to 5$/m);
   assert.match(r.text, /^  y: output, 5 numbers, 3\.1 to 11\.1$/m);
@@ -87,7 +87,7 @@ test('an unsound result says so first and has no intervals', async () => {
   for (const [name, more] of [['fit_model', {}], ['predict', {at: [{inputs: {x: 2}}]}], ['plot', {}]]) {
     const r = await call(name, {...FLAT, ...more});
     assert.match(r.text, /^Not determined/, name);
-    assert.ok(!/interval \d|± |standard_error|confidence_lower|prediction_lower/.test(r.text + JSON.stringify(r.data)), name);
+    assert.ok(!/% CI|% PI|± |standard_error|confidence_lower|prediction_lower/.test(r.text + JSON.stringify(r.data)), name);
     assert.match(r.data.warnings[0].message, /a and b/);
   }
 });
@@ -116,7 +116,7 @@ test('predictions', async () => {
   assert.equal(r.data.predictions.length, 2);
   const q = r.data.predictions[0].equations[0];
   assert.ok(q.prediction_lower < q.confidence_lower && q.confidence_lower < q.value);
-  assert.match(r.text, /^  x = 6: y = 12\.99 {2}\(95% confidence 1[23]\.\d+ to 1[34]\.\d+; one new measurement 1[23]\.\d+ to 1[34]\.\d+\)$/m);
+  assert.match(r.text, /^  x = 6: y = 12\.99 {2}\(95% CI 1[23]\.\d+ to 1[34]\.\d+; 95% PI 1[23]\.\d+ to 1[34]\.\d+\)$/m);
   await refuse('predict', {...LINE, at: [{inputs: {}}]}, /Point 1 needs a value for x/);
   await refuse('predict', {...LINE, at: []}, /at/);
 });
@@ -156,7 +156,7 @@ test('a new measurement gets no limits when its weight is unknown', async () => 
   const r = await call('predict', {model, data: [{path: path.join(examples, 'arrhenius/data.csv')}], parameters: {k_ref: {start: 0.1}, Ea: {start: 30000}}, at: [{inputs: {temp: 330}}]});
   assert.match(r.text, /^Converged/);
   assert.ok('confidence_lower' in r.data.predictions[0].equations[0]);
-  assert.ok(!/prediction_lower|one new measurement -?\d/.test(JSON.stringify(r.data) + r.text));
+  assert.ok(!/prediction_lower|% PI/.test(JSON.stringify(r.data) + r.text));
   assert.match(r.text, /No limits are given for a new measurement, because its weight is not known/);
 });
 

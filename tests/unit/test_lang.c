@@ -67,6 +67,8 @@ static void test_lang_errors_have_positions(void) {
     error("y =", 1, 4, "expected a value");
     error("y", 1, 2, "expected =");
     error("exp = 2", 1, 1, "reserved");
+    error("fixed pi = 3", 1, 7, "pi is built in");
+    error("y = 2pi", 1, 6, "2*pi");
     error("y = if(a, 1, 2)", 1, 8, "comparison");
 }
 
@@ -192,9 +194,23 @@ static void test_lang_numbers(void) {
         TEST_ASSERT_FALSE_MESSAGE(pe_parse_number(bad[i], strlen(bad[i]), false, &v), bad[i]);
 }
 
+static void test_lang_pi_is_a_number(void) {
+    const char *src = "y = 2*pi*x\nfixed c = pi/2";
+    PeProgram p;
+    PeDiags d;
+    pe_diag_clear(&d);
+    TEST_ASSERT_TRUE_MESSAGE(pe_parse(src, strlen(src), &p, &d), d.n ? d.items[0].msg : "");
+    for (int i = 0; i < p.nname; i++) TEST_ASSERT_TRUE(strcmp(p.names[i], "pi") != 0);
+    f64 c;
+    int bad;
+    TEST_ASSERT_TRUE(pe_direct_eval(&p, p.st[1].node, NULL, &c, &bad));
+    TEST_ASSERT_DOUBLE_WITHIN(1e-15, 1.5707963267948966, c);
+    pe_program_free(&p);
+}
+
 static void test_lang_name_rules(void) {
     TEST_ASSERT_TRUE(pe_name_valid("k_2"));
-    const char *bad[] = {"", "2k", "_k", "a b", "exp", "fixed", "per_run", "run", "k-1"};
+    const char *bad[] = {"", "2k", "_k", "a b", "exp", "fixed", "per_run", "run", "pi", "k-1"};
     for (int i = 0; i < ARRAY_LEN(bad); i++) TEST_ASSERT_FALSE_MESSAGE(pe_name_valid(bad[i]), bad[i]);
 }
 
@@ -215,6 +231,7 @@ void suite_lang(void) {
     RUN_TEST(test_lang_limits);
     RUN_TEST(test_lang_eval_names_the_failing_operation);
     RUN_TEST(test_lang_numbers);
+    RUN_TEST(test_lang_pi_is_a_number);
     RUN_TEST(test_lang_name_rules);
     RUN_TEST(test_lang_refuses_numbers_too_small_to_store);
 }

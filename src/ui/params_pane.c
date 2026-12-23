@@ -1,8 +1,10 @@
 #include "ui/params_pane.h"
 #include "platform/files.h"
 #include "q_util.h"
+#include "report.h"
 #include "ui/theme.h"
 
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -89,9 +91,15 @@ bool pe_params_pane_draw(PeSession *s) {
     }
     ui_same_line();
     if (igButton("Save results", (ImVec2_c){0, 0})) {
-        char *csv = pe_session_results_csv(s);
-        if (csv) pe_files_save("results.csv", csv);
-        free(csv);
+        char *text = pe_report(s, true, INT_MAX);
+        if (text) pe_files_save("results.txt", text);
+        free(text);
+    }
+    ui_same_line();
+    if (igButton("Copy results", (ImVec2_c){0, 0})) {
+        char *text = pe_report(s, true, INT_MAX);
+        if (text) igSetClipboardText(text);
+        free(text);
     }
     igEndDisabled();
     if (refused[0]) ui_text(UI_ERROR, refused);

@@ -105,8 +105,9 @@
     }
     function peSave(name, text) {
       var link = document.createElement('a');
-      link.href = URL.createObjectURL(new Blob([Module.UTF8ToString(text)], { type: 'text/csv;charset=utf-8' }));
       link.download = Module.UTF8ToString(name);
+      var type = /\.csv$/.test(link.download) ? 'text/csv' : 'text/plain';
+      link.href = URL.createObjectURL(new Blob([Module.UTF8ToString(text)], { type: type + ';charset=utf-8' }));
       link.click();
       setTimeout(function () { URL.revokeObjectURL(link.href); }, 10000);
     }

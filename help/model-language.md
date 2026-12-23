@@ -18,7 +18,7 @@ You do not declare anything. The app works out each name:
 
 A new parameter needs a start value before you can fit. If a name you meant as a column shows up as a parameter, check its spelling and capital letters.
 
-Names start with a letter and use letters, digits and underscores. Function names and setting words are reserved.
+Names start with a letter and use letters, digits and underscores. Function names, setting words and pi are reserved.
 
 ## Equations
 
@@ -89,6 +89,12 @@ y = a*exp(-b/(r*x))
 fixed r = 8.314
 ```
 
+The number pi is built in, so you need not fix it.
+
+```model valid
+y = 2*pi*sqrt(x/k)
+```
+
 A fixed value must be a number, or worked out from numbers.
 
 ```model invalid
@@ -120,6 +126,17 @@ If some measurements are more certain than others, add a column of weights and n
 y = a*x + b
 objective least_squares weights w
 ```
+
+## Reading the results
+
+Save results writes a text file, and Copy results puts the same text on the clipboard. It has the model, how the fit went, the parameters and the predictions.
+
+- 4.012 ± 0.071 is an estimate and one standard error. It is not an interval: the 95% interval is about twice as wide on each side, and more with few data.
+- CI is the confidence interval, for the true value of a parameter or of the curve.
+- PI is the prediction interval, for one new measurement. Parameters have none. With weights it is left out, because the weight of a new measurement is not known.
+- Estimates are rounded to match their standard error, which has two significant digits.
+
+If you use several estimates together somewhere else, their standard errors alone are not enough: estimates from one fit are usually correlated.
 
 ## What intervals mean
 

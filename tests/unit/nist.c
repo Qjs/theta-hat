@@ -10,7 +10,7 @@ const struct NistModel NIST[10] = {
     {"DanWood", "y = b1*x^b2", 0},
     {"Kirby2", "y = (b1 + b2*x + b3*x^2)/(1 + b4*x + b5*x^2)", 0},
     {"ENSO", "y = b1 + b2*cos(2*pi*x/12) + b3*sin(2*pi*x/12) + b5*cos(2*pi*x/b4) + b6*sin(2*pi*x/b4) "
-             "+ b8*cos(2*pi*x/b7) + b9*sin(2*pi*x/b7)\nfixed pi = 3.141592653589793238462643383279", 0},
+             "+ b8*cos(2*pi*x/b7) + b9*sin(2*pi*x/b7)", 0},
     {"Hahn1", "y = (b1+b2*x+b3*x^2+b4*x^3)/(1+b5*x+b6*x^2+b7*x^3)", 1},
     {"Rat42", "y = b1/(1+exp(b2-b3*x))", 1},
     {"Thurber", "y = (b1+b2*x+b3*x^2+b4*x^3)/(1+b5*x+b6*x^2+b7*x^3)", 1},

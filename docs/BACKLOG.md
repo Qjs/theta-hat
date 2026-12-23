@@ -11,6 +11,7 @@ Editor, CSV import, SymEngine derivatives, least squares, identifiability, sensi
 Known gaps, found in review and not yet fixed:
 
 - Several starts work in the solver and through MCP but have no control in the app.
+- The saved report rounds its numbers. Full precision is available only through MCP.
 - The correlation matrix is worked out and given through MCP but not shown in the app.
 - With measured columns of very different size, a parameter that affects only the small one can be reported as having no effect.
 - From a start very far away, a nearly flat parameter can stall the whole fit. The app says so and asks for other starts.

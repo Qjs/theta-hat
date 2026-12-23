@@ -150,13 +150,11 @@ function checkLines(r) {
     ...roles.filter(([, n]) => n.length).map(([title, n]) => `${title}: ${n.map(clean).join(', ')}`)];
 }
 
-function fitLines(r) {
+/** report is written by the engine, like the file the app saves. */
+function fitLines(r, report) {
   const lines = [r.summary, ...section('Errors:', r.errors.map(place)), ...section('Warnings:', r.warnings.map(place))];
   if (!r.estimates) return lines;
-  const sound = r.estimates.some(e => 'standard_error' in e);
-  lines.push(...section(sound ? 'Estimates:' : 'Values reached, not to be relied on without the message above:', r.estimates.map(e =>
-    `  ${e.name}${e.run === null ? '' : ` [${clean(e.run)}]`} = ${num(e.value)}${
-      sound ? `  (standard error ${num(e.standard_error)}, ${percent(r.level)} interval ${num(e.lower)} to ${num(e.upper)})` : ''}`)));
+  lines.push(...report.trimEnd().split('\n').map(clean));
   const close = [];
   r.correlation?.forEach((row, i) => row.forEach((c, k) => { if (k > i && Math.abs(c) >= 0.95) close.push([c, i, k]); }));
   const label = i => `${r.estimates[i].name}${r.estimates[i].run === null ? '' : ` [${clean(r.estimates[i].run)}]`}`;
@@ -172,8 +170,8 @@ function predictionLines(r) {
     const at = [...Object.entries(p.inputs).map(([k, v]) => `${k} = ${num(v)}`), ...(p.run === null ? [] : [`run ${clean(p.run)}`])];
     return `  ${at.join(', ') || 'no inputs'}: ${p.equations.map(q => {
       const limits = [];
-      if ('confidence_lower' in q) limits.push(`${percent(r.level)} confidence ${num(q.confidence_lower)} to ${num(q.confidence_upper)}`);
-      if ('prediction_lower' in q) limits.push(`one new measurement ${num(q.prediction_lower)} to ${num(q.prediction_upper)}`);
+      if ('confidence_lower' in q) limits.push(`${percent(r.level)} CI ${num(q.confidence_lower)} to ${num(q.confidence_upper)}`);
+      if ('prediction_lower' in q) limits.push(`${percent(r.level)} PI ${num(q.prediction_lower)} to ${num(q.prediction_upper)}`);
       return `${q.equation} = ${num(q.value)}${limits.length ? `  (${limits.join('; ')})` : ''}`;
     }).join(', ')}`;
   }));
@@ -185,10 +183,10 @@ export const refusal = message => ({content: [{type: 'text', text: clean(message
 export function present(tool, outcome, args, files) {
   if (outcome.text !== undefined) return {content: [{type: 'text', text: outcome.text}], isError: false};
   // Some clients show the agent only the values, so these too begin with the verdict and hide nothing.
-  const {status, summary = checkSummary(outcome.result), errors, warnings, model, ...rest} = outcome.result;
+  const {status, summary = checkSummary(outcome.result), errors, warnings, model, report, ...rest} = outcome.result;
   const r = {...cleanAll({...(status && {status}), summary, errors, warnings, ...rest, files: files.map(f => f.name)}), model,
     data_options: {separator: 'auto', decimal_comma: false, first_row_is_data: false, ...args.data_options}};
-  const lines = tool === 'check_model' ? checkLines(r) : [...fitLines(r), ...predictionLines(r)];
+  const lines = tool === 'check_model' ? checkLines(r) : [...fitLines(r, report), ...predictionLines(r)];
   if (r.chart) lines.push(`Graph: ${clean(r.chart.description)}`);
   lines.push(...dataLines(r.data), `Engine version ${r.engine_version}.`);
   const content = [{type: 'text', text: lines.join('\n')}];

@@ -68,10 +68,10 @@ and gets the picture together with
 
 ```text
 Converged after 18 steps.
-Estimates:
-  A = 4.01228  (standard error 0.0708353, 95% interval 3.86036 to 4.16421)
-  k = 0.470217  (standard error 0.0221067, 95% interval 0.422803 to 0.517632)
-  B = 0.939737  (standard error 0.0509666, 95% interval 0.830425 to 1.04905)
+Parameters (± is one standard error)
+  A = 4.012 ± 0.071   95% CI  3.860 to 4.164
+  k = 0.470 ± 0.022   95% CI  0.423 to 0.518
+  B = 0.940 ± 0.051   95% CI  0.830 to 1.049
 Sum of squares 0.0964603, 14 degrees of freedom, residual standard deviation 0.0830062.
 Graph: y against x, 1 curve. 95% pointwise bands. Darker: the curve itself. Lighter: one new measurement.
 Data read: 17 rows
@@ -79,7 +79,7 @@ Data read: 17 rows
   y: output, 17 numbers, 0.937 to 4.953
 ```
 
-Text shows six digits. The structured part of the answer has every value in full, with the model, options and engine version used. Some agents, Claude Code among them, read only the structured part. It carries the same verdict, messages and values.
+The text rounds each estimate to match its standard error. `fit_model` also lists the first 20 measurements with their predictions. The structured part of the answer has every value in full, with the model, options and engine version used. Some agents, Claude Code among them, read only the structured part. It carries the same verdict, messages and values.
 
 ## Check what your agent tells you
 

@@ -2,9 +2,9 @@
 #include "examples.h"
 #include "q_util.h"
 #include "sym/sym.h"
+#include "text.h"
 
 #include <math.h>
-#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -38,51 +38,6 @@ struct PeSession {
     bool has_stats;
     char note[320], why[160];
 };
-
-/* ---- growing text ------------------------------------------------------------ */
-
-typedef struct {
-    char *s;
-    size_t n, cap;
-    bool failed;
-} Text;
-
-static void put(Text *t, const char *fmt, ...) {
-    for (int attempt = 0; attempt < 2 && !t->failed; attempt++) {
-        va_list args;
-        va_start(args, fmt);
-        const int need = vsnprintf(t->s ? t->s + t->n : NULL, t->cap - t->n, fmt, args);
-        va_end(args);
-        if (need >= 0 && t->n + (size_t)need < t->cap) {
-            t->n += (size_t)need;
-            return;
-        }
-        const size_t cap = (t->cap + (size_t)MAX(need, 0) + 64) * 2;
-        char *s = need < 0 ? NULL : realloc(t->s, cap);
-        if (!s) {
-            t->failed = true;
-            return;
-        }
-        t->s = s;
-        t->cap = cap;
-    }
-}
-
-static void put_field(Text *t, const char *s) {
-    if (!strpbrk(s, ",;\t\"\n")) {
-        put(t, "%s", s);
-        return;
-    }
-    put(t, "\"");
-    for (; *s; s++) put(t, *s == '"' ? "\"\"" : "%c", *s);
-    put(t, "\"");
-}
-
-static char *finish_text(Text *t) {
-    if (!t->failed) return t->s;
-    free(t->s);
-    return NULL;
-}
 
 /* ---- parameters by name ------------------------------------------------------- */
 
@@ -543,33 +498,6 @@ bool pe_session_load_example(PeSession *s, int i) {
 
 /* ---- files to save ------------------------------------------------------------------------ */
 
-static const char *status_word(PeFitStatus st) {
-    switch (st) {
-    case PE_FIT_CONVERGED: return "converged";
-    case PE_FIT_RANK_DEFICIENT: return "not determined by the data";
-    default: return "not converged";
-    }
-}
-
-char *pe_session_results_csv(const PeSession *s) {
-    if (!s->params) return NULL;
-    const PeProblem p = problem(s);
-    Text t = {0};
-    put(&t, "parameter,run,estimate,standard_error,lower,upper,status,level\n");
-    for (int i = 0; i < pe_problem_nfree(&p); i++) {
-        int run = -1;
-        const int slot = pe_problem_slot(&p, i, &run);
-        put(&t, "%s,", s->rows[slot].name);
-        if (run >= 0) put_field(&t, s->data.run_names[run]);
-        put(&t, ",%.10g,", s->params[i]);
-        if (s->has_stats && s->stats.intervals_ok)
-            put(&t, "%.10g,%.10g,%.10g,", s->stats.se[i], s->stats.lo[i], s->stats.hi[i]);
-        else put(&t, ",,,");
-        put(&t, "%s,%.10g\n", status_word(s->status), s->level);
-    }
-    return finish_text(&t);
-}
-
 /* Is this equation used by another one? */
 static bool feeds_another(const PeModel *m, const PeSymbol *e) {
     const PeProgram *p = m->prog;
@@ -609,14 +537,14 @@ char *pe_session_template_csv(const PeSession *s) {
     }
     if (!s->compiled) names[n++] = "y";
 
-    Text t = {0};
+    PeText t = {0};
     for (int r = 0; r < 3; r++) {
-        if (runs) put(&t, r ? "run%d," : "run,", r);
+        if (runs) pe_text_put(&t, r ? "run%d," : "run,", r);
         for (int i = 0; i < n; i++) {
-            if (r == 0) put(&t, "%s", names[i]);
-            else put(&t, i < ninput ? "%d" : "%d.5", r);
-            put(&t, i + 1 < n ? "," : "\n");
+            if (r == 0) pe_text_put(&t, "%s", names[i]);
+            else pe_text_put(&t, i < ninput ? "%d" : "%d.5", r);
+            pe_text_put(&t, i + 1 < n ? "," : "\n");
         }
     }
-    return finish_text(&t);
+    return pe_text_finish(&t);
 }

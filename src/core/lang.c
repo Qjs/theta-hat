@@ -18,7 +18,8 @@ static const struct {
 };
 enum { NFUNCTIONS = ARRAY_LEN(FUNCTIONS) };
 
-static const char *const WORDS[] = {"fixed", "per_run", "objective", "weights", "least_squares", "init", "loglik", "run"};
+static const char PI[] = "pi";
+static const char *const WORDS[] = {"fixed", "per_run", "objective", "weights", "least_squares", "init", "loglik", "run", PI};
 
 int pe_function_count(void) { return NFUNCTIONS; }
 const char *pe_function_name(int i) { return FUNCTIONS[i].name; }
@@ -147,6 +148,10 @@ static int use_name(Parser *P) {
     char name[PE_NAME_CAP];
     memcpy(name, t.s, (size_t)t.len);
     name[t.len] = 0;
+    if (!strcmp(name, PI)) {
+        FAIL(P, t.col, t.len, "pi is built in (3.14159...). Remove this line, or use another name.");
+        return -1;
+    }
     if (pe_word_reserved(name)) {
         FAIL(P, t.col, t.len, "%s is a reserved word and cannot be used as a name.", name);
         return -1;
@@ -253,6 +258,12 @@ static int parse_primary(Parser *P) {
         if (s < P->end && *s == '(') {
             next(P);
             return parse_call(P, &after);
+        }
+        if (is_word(&t, PI)) {
+            next(P);
+            const int n = add_node(P, PE_NUM, -1, -1, -1, &t);
+            if (n >= 0) P->p->nodes[n].num = 3.14159265358979323846;
+            return n;
         }
         int id = use_name(P);
         if (id < 0) return -1;

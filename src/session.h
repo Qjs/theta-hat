@@ -67,7 +67,6 @@ int pe_example_count(void);
 const char *pe_example_title(int i);
 bool pe_session_load_example(PeSession *s, int i); /* replaces everything */
 
-char *pe_session_results_csv(const PeSession *s);  /* caller frees; NULL without results */
 /* A CSV with the columns the model needs and two example rows. Names with a start value count as
  * parameters; without data nothing else tells them from columns. Caller frees. */
 char *pe_session_template_csv(const PeSession *s);
