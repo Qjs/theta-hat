@@ -23,6 +23,16 @@ Let an AI agent send data and a model and get back numbers, text and a plot, usi
 
 *Done when* an MCP client can check, fit, predict and plot a typed model from a CSV file.
 
+Known gaps, found in review and not yet fixed:
+
+- `check_model` and the app say a model is ready to fit when a start value lies outside its bounds. The fit then refuses it with a clear message.
+- A sensitivity picture of more than 12 parameters shows the first 12 without saying so.
+- If memory runs out while a chart is worked out, an empty chart can be returned as good.
+- Notes on reading a CSV file name the app's controls ("First row is data"), not the tool's `data_options`.
+- The message about an unknown run does not list the runs.
+- Pictures: letters outside Latin show as `?` in the legend; tick labels repeat when an axis covers a tiny range of large numbers; the legend hides much of a very small picture.
+- Not tried yet with a real agent, nor on Windows or macOS.
+
 ## Stage 2 · Bootstrap · after stage 1
 
 Background workers without shared memory, residual, case and run resampling, bootstrap bands, project files.

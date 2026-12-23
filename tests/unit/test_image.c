@@ -1,6 +1,7 @@
 #include "plot/image.h"
 #include "suites.h"
 #include "unity.h"
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -88,6 +89,49 @@ static void test_image_puts_points_where_they_belong(void) {
     pe_session_free(s);
 }
 
+/* Thousands of points must not hide the curve through them, nor the curve them. */
+static void test_image_shows_the_curve_among_many_points(void) {
+    PeSession *s = pe_session_new();
+    pe_session_set_text(s, "y = a*x + b");
+    enum { N = 5000 };
+    char *csv = malloc(N * 32 + 8);
+    size_t len = (size_t)sprintf(csv, "x,y\n");
+    for (int i = 0; i < N; i++) len += (size_t)sprintf(csv + len, "%d,%g\n", i, 2 * i + 3000 * sin(i * 12.9898));
+    PeRawTable raw;
+    PeDiags d;
+    pe_diag_clear(&d);
+    const char *name = "d.csv";
+    TEST_ASSERT_TRUE(pe_csv_read(csv, len, name, &(PeCsvOptions){0, false, false}, &raw, &d));
+    free(csv);
+    TEST_ASSERT_TRUE(pe_session_import(s, &raw, &name, 1, &(PeImportOptions){false, false}, &d));
+    pe_raw_free(&raw);
+    pe_session_param(s, 0)->start = 1;
+    pe_session_param(s, 1)->start = 0;
+    pe_session_params_changed(s, false);
+    TEST_ASSERT_TRUE(pe_session_fit(s, NULL));
+    PeView v;
+    while (pe_session_view(s, &v), v.fit_status == PE_FIT_RUNNING) pe_session_tick(s, 100);
+    unsigned char *px = image(&v, (PeChart){.kind = PE_CHART_FIT, .ci = true, .pi = true}, false);
+    int thin = 0, tinted = 0;
+    for (int x = 0; x < W; x++) {
+        int full = 0, top = H, bottom = 0;
+        for (int y = 0; y < H; y++) {
+            const unsigned char *p = px + (y * W + x) * 4;
+            if (is_series(p)) {
+                full++;
+                if (y < top) top = y;
+                bottom = y;
+            }
+            tinted += p[2] > p[0] + 10;
+        }
+        thin += full > 0 && bottom - top < 5; /* the full colour is found only on the line */
+    }
+    TEST_ASSERT_GREATER_THAN_INT(650, thin);
+    TEST_ASSERT_GREATER_THAN_INT(W * H / 10, tinted);
+    free(px);
+    pe_session_free(s);
+}
+
 static void test_image_repeats_and_changes(void) {
     PeSession *s = pe_session_new(), *other = pe_session_new();
     TEST_ASSERT_TRUE(pe_session_load_example(s, 0));
@@ -135,6 +179,7 @@ static void test_image_refuses_what_it_cannot_draw(void) {
 void suite_image(void) {
     RUN_TEST(test_image_of_every_example_and_kind);
     RUN_TEST(test_image_puts_points_where_they_belong);
+    RUN_TEST(test_image_shows_the_curve_among_many_points);
     RUN_TEST(test_image_repeats_and_changes);
     RUN_TEST(test_image_refuses_what_it_cannot_draw);
 }

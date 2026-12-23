@@ -116,9 +116,8 @@ export async function prepare(tool, args, folders) {
 
 /* ---- after the engine ------------------------------------------------------------ */
 
-/** Names and cells may hold anything. Keep them on their line and visible. */
-const clean = s => String(s).replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u2028-\u202e\u2066-\u2069]/g,
-  c => (c === '\n' ? '\\n' : `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`));
+/** Names and cells may hold anything. Keep them on their line, and make visible what would not be seen. */
+const clean = s => String(s).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, c => (c === '\n' ? '\\n' : `\\u{${c.codePointAt(0).toString(16)}}`));
 const num = v => (v === null || v === undefined ? 'no value' : String(Number(v.toPrecision(6))));
 const percent = level => `${num(level * 100)}%`;
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;

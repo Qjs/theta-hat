@@ -629,7 +629,7 @@ const char *pe_engine_predict_json(PeEngine *e) {
     }
     if (gaps > 20) message(j, FROM_FIT, "More points have no finite value; their values are null.", NULL);
     if (good && sound(&v) && m->weight_column >= 0)
-        message(j, FROM_FIT, "Prediction limits are for a new measurement of weight 1.", NULL);
+        message(j, FROM_FIT, "No limits are given for a new measurement, because its weight is not known.", NULL);
     begin_rest(e, j, &v);
     outcome(e, j, &v, status);
     pe_json_open(j, "predictions", '[');
@@ -649,7 +649,7 @@ const char *pe_engine_predict_json(PeEngine *e) {
         pe_json_bool(j, "measured", q->is_output);
         pe_json_num(j, "value", y[c]);
         limits(j, "confidence_lower", "confidence_upper", y[c], ci[c]);
-        limits(j, "prediction_lower", "prediction_upper", y[c], pi[c]);
+        if (m->weight_column < 0) limits(j, "prediction_lower", "prediction_upper", y[c], pi[c]);
         pe_json_close(j, '}');
         if (c % neq == neq - 1) {
             pe_json_close(j, ']');

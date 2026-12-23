@@ -96,7 +96,9 @@ static ImPlotSpec_c style(int i) {
     return s;
 }
 
-static ImPlotSpec_c marker_style(int i) {
+enum { MANY = 300 }; /* measurements in a chart that cover each other and the curve */
+
+static ImPlotSpec_c marker_style(int i, int all) {
     static const ImPlotMarker shapes[MAX_SERIES] = {
         ImPlotMarker_Circle, ImPlotMarker_Square, ImPlotMarker_Diamond, ImPlotMarker_Up,    ImPlotMarker_Down,     ImPlotMarker_Left,
         ImPlotMarker_Right,  ImPlotMarker_Cross,  ImPlotMarker_Plus,    ImPlotMarker_Asterisk, ImPlotMarker_Circle, ImPlotMarker_Square};
@@ -106,7 +108,13 @@ static ImPlotSpec_c marker_style(int i) {
     s.LineWeight = 1;
     if (s.Marker >= ImPlotMarker_Cross) {
         s.MarkerLineColor = ui_series_color(i); /* these are lines only */
-        s.LineWeight = 2;
+        s.LineWeight = all > MANY ? 1 : 2;
+    }
+    if (all > MANY) { /* small and faint, without a ring: where they are dense the colour builds up */
+        s.MarkerSize = 2;
+        s.MarkerLineColor = s.MarkerFillColor;
+        s.MarkerFillColor.w = s.MarkerLineColor.w = fmaxf(0.2f, 0.4f * sqrtf((float)MANY / (float)all));
+        if (s.Marker < ImPlotMarker_Cross) s.MarkerLineColor.w = 0;
     }
     return s;
 }
@@ -136,9 +144,9 @@ static void line(const char *label, const double *x, const double *y, int stride
     }
 }
 
-/* Points with a thin ring, so that overlapping ones stay apart. */
-static void points(const char *label, int i, int first, int n) {
-    ImPlot_PlotScatter_doublePtrdoublePtr(label, plot.obs_x + first, plot.obs_y + first, n, marker_style(i));
+/* Points with a thin ring, so that overlapping ones stay apart, unless there are many. */
+static void points(const char *label, int i, int first, int n, int all) {
+    ImPlot_PlotScatter_doublePtrdoublePtr(label, plot.obs_x + first, plot.obs_y + first, n, marker_style(i, all));
     ImPlot_PlotDummy(label, style(i)); /* the legend shows the last colour used: not the ring's */
 }
 
@@ -195,22 +203,32 @@ static void hover(const PeView *v, int n) {
     igEndTooltip();
 }
 
+/* The halo sets a line apart from points of its own colour below it. */
+static void draw_lines(const PeView *v, bool halo) {
+    char label[120];
+    ImPlotSpec_c under = style(0);
+    under.LineColor = ui_color(UI_FIELD);
+    under.LineWeight = 5;
+    for (int i = 0; i < plot.n && plot.curves && halo; i++) line("##halo", plot.px[i], plot.py[i], 0, 1, under);
+    for (int i = 0; i < plot.n && plot.curves; i++) {
+        series_label(v, i, label, sizeof label);
+        line(label, plot.px[i], plot.py[i], 0, 1, style(i));
+    }
+}
+
 static void draw_curves(const PeView *v, const PeChart *c, float height, bool interactive) {
     const PeModel *m = v->model;
     const int eq = c->eq, x = c->input;
     if (!plot.obs_x || !plot.obs_y || !plot.obs || !begin_plot(pe_input_name(m, x), pe_equation_name(m, eq), plot.n > 1, height)) return;
     const PeDataset *d = v->data;
-    const bool bands = v->stats && v->stats->intervals_ok, measured = pe_equation_measured(m, eq);
+    const bool bands = v->stats && v->stats->intervals_ok, measured = pe_equation_measured(m, eq), many = measured && d->nobs > MANY;
     char label[120];
-    for (int i = 0; i < plot.n && plot.curves; i++) { /* bands below, then lines, then points */
+    for (int i = 0; i < plot.n && plot.curves; i++) { /* bands below, then lines, then points; many points go below the lines */
         series_label(v, i, label, sizeof label);
         if (bands && c->pi) band(label, i, plot.pi[i], 0.14f);
         if (bands && c->ci) band(label, i, plot.ci[i], 0.30f);
     }
-    for (int i = 0; i < plot.n && plot.curves; i++) {
-        series_label(v, i, label, sizeof label);
-        line(label, plot.px[i], plot.py[i], 0, 1, style(i));
-    }
+    if (!many) draw_lines(v, false);
     int n = 0;
     for (int i = 0; i < plot.n && measured; i++) {
         const int first = n;
@@ -221,8 +239,9 @@ static void draw_curves(const PeView *v, const PeChart *c, float height, bool in
             plot.obs[n++] = o;
         }
         series_label(v, i, label, sizeof label);
-        points(label, i, first, n - first);
+        points(label, i, first, n - first, d->nobs);
     }
+    if (many) draw_lines(v, true);
     if (interactive) hover(v, n);
     ImPlot_EndPlot();
 }
@@ -255,7 +274,7 @@ static void draw_residuals(const PeView *v, const PeChart *c, float height, bool
         }
         char label[120];
         snprintf(label, sizeof label, "%.60s##%d", groups > 1 ? d->run_names[r] : "Residual", r);
-        points(label, r, first, n - first);
+        points(label, r, first, n - first, d->nobs);
     }
     if (interactive) hover(v, n);
     ImPlot_EndPlot();

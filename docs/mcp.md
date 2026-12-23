@@ -83,13 +83,14 @@ Text shows six digits. The structured part of the answer has every value in full
 
 - **The first line says whether the result can be relied on.** After "Not converged" or "Not determined" the answer has values but no standard errors or intervals. An agent should pass that on. If it reports such values as findings, it is wrong.
 - **Prefer files to pasted tables.** An agent that retypes a long table can change digits. Compare "Data read" with your file: rows, and the smallest and largest number of each column.
-- **Treat files from others with care.** Column and run names from a file reach the agent as text, and someone could write instructions there. The server shows them on one line with control characters made visible, but it cannot tell what they mean.
+- **Treat files from others with care.** Column and run names from a file reach the agent as text, and someone could write instructions there. The server shows them on one line with control and invisible characters written out, but it cannot tell what they mean.
 
 ## Limits
 
 - 8 MB for each file, 32 files, 64 MB for each message, and the [limits of the app](../README.md#limits).
 - Two calls run at once and 16 wait. More are refused with a message.
 - Each call has 512 MB of memory for its calculation and stops after the `--timeout`.
+- With weights, no limits are given for a new measurement, because its weight is not known.
 - The [statistical limits](../README.md#limits) of the app apply here too.
 
 ## If something fails

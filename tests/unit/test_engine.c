@@ -330,16 +330,15 @@ static void test_engine_predicts_each_run(void) {
         s = strstr(s + 1, "{\"equation\":\"y\"");
         TEST_ASSERT_NOT_NULL(s);
         TEST_ASSERT_DOUBLE_WITHIN(1e-12 * yhat[i], yhat[i], number(s, "{", "value", 0));
-        has(s, "prediction_lower");
     }
     s = strstr(j, "{\"equation\":\"g\"");
     TEST_ASSERT_NOT_NULL(s);
     char one[400];
     snprintf(one, sizeof one, "%.*s", (int)strcspn(s, "}"), s);
     has(one, "confidence_lower");
-    lacks(one, "prediction_lower"); /* it is not measured */
+    lacks(j, "prediction_lower"); /* weighted, and the weight of a new measurement is unknown */
     has(j, "\"inputs\":{\"x\":2},\"run\":\"B\"");
-    has(j, "weight 1");
+    has(j, "because its weight is not known");
     pe_engine_free(e);
 }
 
