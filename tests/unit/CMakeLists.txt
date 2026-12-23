@@ -1,6 +1,7 @@
 add_executable(pe_tests
     test_main.c
     test_diag.c
+    test_lang.c
 )
 target_include_directories(pe_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(pe_tests PRIVATE pe_core unity::framework)
