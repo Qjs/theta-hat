@@ -548,6 +548,7 @@ void pe_session_view(const PeSession *s, PeView *v) {
     v->boot_done = b ? b->done : 0;
     v->boot_refits = b ? b->refits : 0;
     v->boot = s->boot_done ? b : NULL;
+    v->boot_fits = s->boot_done ? s->boot : NULL;
     v->boot_warnings = &s->boot_warnings;
     v->boot_note = s->boot_note;
 }

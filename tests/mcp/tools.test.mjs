@@ -135,6 +135,38 @@ test('predictions', async () => {
   await refuse('predict', {...LINE, at: []}, /at/);
 });
 
+test('a bootstrap on request', async () => {
+  const at = [{inputs: {x: 6}}], bootstrap = {refits: 500, seed: 3};
+  const plain = await call('predict', {...LINE, at}), r = await call('predict', {...LINE, at, bootstrap});
+  assert.equal(plain.data.intervals_from, 'fit');
+  assert.equal('bootstrap' in plain.data, false);
+  assert.equal(r.data.intervals_from, 'bootstrap');
+  assert.deepEqual([r.data.bootstrap.draw, r.data.bootstrap.refits, r.data.bootstrap.seed], ['residuals', 500, 3]);
+  assert.equal(r.data.bootstrap.estimates.length, 2);
+  assert.deepEqual(r.data.estimates, plain.data.estimates); // the fit itself stays as it was
+  const a = plain.data.predictions[0].equations[0], b = r.data.predictions[0].equations[0];
+  assert.equal(a.value, b.value);
+  assert.notEqual(a.confidence_lower, b.confidence_lower);
+  assert.ok(b.prediction_lower < b.confidence_lower && b.confidence_upper < b.prediction_upper);
+  assert.match(r.text, /^Predictions, with limits from the bootstrap:$/m);
+  assert.match(r.text, /^Bootstrap: 500 refits, drawing residuals, seed 3$/m);
+  assert.deepEqual((await call('predict', {...LINE, at, bootstrap})).data, r.data); // the same seed
+  const f = await call('fit_model', {...LINE, bootstrap: {draw: 'rows', refits: 200}});
+  assert.equal(f.data.bootstrap.draw, 'rows');
+  assert.equal((await call('fit_model', {...LINE, bootstrap: {}})).data.bootstrap.refits, 2000);
+  const p = await call('plot', {...LINE, bootstrap});
+  assert.match(p.data.chart.description, /95% pointwise bands from 500 bootstrap refits/);
+  assert.equal(p.content.length, 2);
+  const none = await call('fit_model', {...LINE, bootstrap: {draw: 'runs'}});
+  assert.equal(none.isError, false);
+  assert.match(none.text, /There is no bootstrap: To draw whole runs/);
+  await refuse('fit_model', {...LINE, bootstrap: {refits: 50}}, /bootstrap\.refits must be at least 100/);
+  await refuse('fit_model', {...LINE, bootstrap: {draw: 'cards'}}, /bootstrap\.draw must be one of/);
+  const flat = await call('fit_model', {...FLAT, bootstrap});
+  assert.match(flat.text, /^Not determined/);
+  assert.equal('bootstrap' in flat.data, false);
+});
+
 test('graphs', async () => {
   const r = await call('plot', {...LINE, width: 640, height: 400});
   assert.equal(r.content.length, 2);

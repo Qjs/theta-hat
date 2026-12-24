@@ -21,6 +21,8 @@ typedef struct {
 static Choice choice[TAB_COMPARE + 1];
 static bool show_ci = true, show_pi = true;
 static bool show_pi_weighted; /* off: weight 1 is often far from the weights in the data */
+static bool show_boot = true; /* bands from the bootstrap, once there is one */
+static bool working;          /* on those bands */
 static int sens_series;
 
 /* ---- formulas ------------------------------------------------------------------ */
@@ -231,6 +233,11 @@ static void curves_tab(PeSession *s, PeView *v, Tab tab) {
                                        : "Pointwise prediction band: where one new measurement in the same run may fall.");
         }
     }
+    if (bands && v->boot) {
+        ui_same_line();
+        igCheckbox("Bootstrap", &show_boot);
+        igSetItemTooltip("%s", "Take the bands from the refits of the bootstrap instead of the standard errors of the fit.");
+    }
     end_choices();
     if (x < 0) {
         ui_text(UI_DIM, "This equation uses no input column, so there is no axis to draw it against.");
@@ -238,7 +245,8 @@ static void curves_tab(PeSession *s, PeView *v, Tab tab) {
         return;
     }
     const bool pi = measured && (weighted ? show_pi_weighted : show_pi);
-    const PeChart c = {tab == TAB_FIT ? PE_CHART_FIT : PE_CHART_EQUATION, eq, x, 0, show_ci, pi};
+    const PeChart c = {tab == TAB_FIT ? PE_CHART_FIT : PE_CHART_EQUATION, eq, x, 0, show_ci, pi, show_boot && (show_ci || pi)};
+    working = !pe_chart_bands(v, &c, 8);
     const PeChartInfo info = pe_chart_prepare(v, &c);
     if (!v->params && tab == TAB_EQUATIONS) {
         ui_text(UI_DIM, "Fit the model to see this equation.");
@@ -247,9 +255,21 @@ static void curves_tab(PeSession *s, PeView *v, Tab tab) {
     plotted_equations(v, eq);
     too_many(&info);
     if (v->params && !info.ok) ui_text(UI_ERROR, "The curves could not be worked out.");
-    if (bands && (show_ci || pi))
-        ui_text(UI_DIM, weighted && pi ? "Bands are pointwise. The prediction band is for a measurement of weight 1."
-                                                                     : "Bands are pointwise.");
+    if (bands && (show_ci || pi)) {
+        char text[300], from[60] = "";
+        if (working) {
+            snprintf(text, sizeof text, "Working out the bootstrap bands: %.0f%%", 100 * info.bands_done);
+        } else {
+            if (info.boot) snprintf(from, sizeof from, ", from %d bootstrap refits", v->boot->refits - v->boot->failed);
+            snprintf(text, sizeof text, "Bands are pointwise%s.%s", from, weighted && pi ? " The prediction band is for a measurement of weight 1." : "");
+        }
+        if (!info.no_band) ui_text(UI_DIM, text);
+        if (!working && info.gaps) {
+            pe_chart_gaps(v, &c, text, sizeof text);
+            ui_text(UI_WARN, text);
+        }
+        for (int i = 0; i < v->boot_warnings->n && info.boot && !info.no_band && !working; i++) ui_text(UI_WARN, v->boot_warnings->items[i].msg);
+    }
     pe_chart_draw(v, &c, plot_height(), true);
 }
 
@@ -492,8 +512,11 @@ static void derivatives_tab(const PeView *v) {
     igEndChild();
 }
 
+bool pe_plots_busy(void) { return working; }
+
 void pe_plots_draw(PeSession *s) {
     PeView v;
+    working = false;
     pe_session_view(s, &v);
     if (!v.model) {
         ui_text(UI_DIM, "Plots appear here once the model is valid.");

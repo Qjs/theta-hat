@@ -37,6 +37,12 @@ const FIT = {
   starts: {type: 'integer', minimum: 1, maximum: 100, default: 1,
     description: 'Fit from this many starting points and keep the best. More than 1 needs both bounds of every parameter.'},
   seed: {type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER, default: 1, description: 'Chooses the extra starting points.'},
+  bootstrap: object({
+    draw: {type: 'string', enum: ['auto', 'residuals', 'fitted', 'rows', 'runs'], default: 'auto',
+      description: 'What is drawn again. residuals: independent errors of equal size. fitted: from the distribution of the objective. rows: independent rows whose errors differ in size. runs: rows related within a run; needs about 10 runs. auto: residuals, or fitted when the objective names a distribution.'},
+    refits: {type: 'integer', minimum: 100, maximum: 20000, default: 2000},
+    seed: {type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER, default: 1, description: 'The same seed gives the same result.'},
+  }, [], {description: 'Also refit many data sets drawn from this one, to check the intervals. {} takes the defaults. Use it for strongly curved models, few data or errors that differ in size. It gives its own intervals, and the limits of predictions and graphs then come from it. Slower.'}),
 };
 
 const MESSAGE = object({message: text(), source: text(), line: integer, row: integer, column: integer, help: text()}, ['message', 'source']);
@@ -50,6 +56,8 @@ const COMMON = {
 const OUTCOME = {
   status: {type: 'string', enum: ['converged', 'not_determined', 'not_converged', 'failed']}, summary: text(), level: number, starts: integer, seed: integer,
   estimates: list(object({name: text(), run: {type: ['string', 'null']}, value: maybe, standard_error: maybe, lower: maybe, upper: maybe}, ['name', 'value'])),
+  bootstrap: object({draw: text(), refits: integer, failed: integer, seed: integer, summary: text(),
+    estimates: list(object({name: text(), run: {type: ['string', 'null']}, bias: {...maybe, description: 'Mean of the refits minus the estimate.'}, standard_error: maybe, lower: maybe, upper: maybe}))}),
 };
 const DETAILS = {sum_of_squares: maybe, iterations: integer, degrees_of_freedom: maybe, residual_sd: maybe,
   log_likelihood: maybe, aicc: {...maybe, description: 'Lower is better. Compare it only between fits to the same measurements.'},
@@ -75,7 +83,7 @@ export const TOOLS = [
       inputs: {type: 'object', additionalProperties: number, description: 'A value for every input of the model, by name.'},
       run: text('The run, when the model has parameters that differ by run.'),
     }, ['inputs']), {minItems: 1, maxItems: 1000}), description: 'The points, such as [{"inputs": {"x": 3}}].'}}, ['model', 'data', 'at']),
-    outputSchema: result(OUTCOME, {predictions: list(object({
+    outputSchema: result(OUTCOME, {intervals_from: {type: 'string', enum: ['fit', 'bootstrap']}, predictions: list(object({
       inputs: {type: 'object', additionalProperties: number}, run: {type: ['string', 'null']},
       equations: list(object({equation: text(), measured: {type: 'boolean'}, value: maybe, confidence_lower: number, confidence_upper: number,
         prediction_lower: number, prediction_upper: number}, ['equation', 'value'])),
@@ -168,7 +176,7 @@ function fitLines(r, report) {
 }
 
 function predictionLines(r) {
-  return section('Predictions:', (r.predictions ?? []).map(p => {
+  return section(r.intervals_from === 'bootstrap' ? 'Predictions, with limits from the bootstrap:' : 'Predictions:', (r.predictions ?? []).map(p => {
     const at = [...Object.entries(p.inputs).map(([k, v]) => `${k} = ${num(v)}`), ...(p.run === null ? [] : [`run ${clean(p.run)}`])];
     return `  ${at.join(', ') || 'no inputs'}: ${p.equations.map(q => {
       const limits = [];

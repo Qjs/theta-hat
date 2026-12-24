@@ -186,11 +186,15 @@ bool pe_engine_point_value(PeEngine *e, const char *input, f64 value) {
 
 /* ---- fitting ------------------------------------------------------------------- */
 
+static void check_seed(PeEngine *e, f64 seed) {
+    if (!(seed >= 0 && seed <= 9007199254740992.0 && seed == floor(seed)))
+        pe_diag_add(&e->errors, 0, 0, 0, "The seed must be a whole number from 0 to 9007199254740992.");
+}
+
 bool pe_engine_fit(PeEngine *e, f64 level, int starts, f64 seed) {
     if (!(level > 0 && level < 1)) pe_diag_add(&e->errors, 0, 0, 0, "The level must be between 0 and 1, such as 0.95.");
     if (starts < 1 || starts > 100) pe_diag_add(&e->errors, 0, 0, 0, "The number of starts must be from 1 to 100.");
-    if (!(seed >= 0 && seed <= 9007199254740992.0 && seed == floor(seed)))
-        pe_diag_add(&e->errors, 0, 0, 0, "The seed must be a whole number from 0 to 9007199254740992.");
+    check_seed(e, seed);
     if (any_error(e)) return false;
     e->starts = starts;
     e->seed = seed;
@@ -206,6 +210,25 @@ bool pe_engine_fit(PeEngine *e, f64 level, int starts, f64 seed) {
     if (view(e).params) return true;
     pe_diag_add(&e->errors, 0, 0, 0, "%s", view(e).note);
     return false;
+}
+
+static const char *const DRAWS[] = {"residuals", "rows", "runs", "fitted"}; /* by PeBootMethod */
+
+bool pe_engine_bootstrap(PeEngine *e, const char *draw, int refits, f64 seed) {
+    if (any_error(e)) return false;
+    PeView v = view(e);
+    int way = 0;
+    if (!strcmp(draw, "auto")) way = v.model->objective == PE_LEAST_SQUARES ? PE_BOOT_RESIDUAL : PE_BOOT_FITTED;
+    else
+        while (way < ARRAY_LEN(DRAWS) && strcmp(DRAWS[way], draw) != 0) way++;
+    if (way == ARRAY_LEN(DRAWS)) pe_diag_add(&e->errors, 0, 0, 0, "The bootstrap must draw auto, residuals, fitted, rows or runs.");
+    if (refits < PE_BOOT_LEAST || refits > PE_BOOT_MOST)
+        pe_diag_add(&e->errors, 0, 0, 0, "The number of refits must be from %d to %d.", PE_BOOT_LEAST, PE_BOOT_MOST);
+    check_seed(e, seed);
+    if (any_error(e)) return false;
+    if (pe_session_bootstrap(e->s, &(PeBootOptions){(PeBootMethod)way, refits, (u64)seed}))
+        while (view(e).boot_running) pe_session_tick(e->s, 1000);
+    return view(e).boot != NULL;
 }
 
 /* ---- output -------------------------------------------------------------------- */
@@ -335,6 +358,12 @@ static void begin(PeEngine *e, PeJson *j, const PeView *v) {
         const char *why = reason(v);
         if (why) message(j, FROM_FIT, why, NULL);
         messages(j, FROM_FIT, v->warnings);
+        if (v->boot) messages(j, FROM_FIT, v->boot_warnings);
+        if (v->boot_note[0]) {
+            char text[360];
+            snprintf(text, sizeof text, "There is no bootstrap: %s", v->boot_note);
+            message(j, FROM_FIT, text, NULL);
+        }
     }
     messages(j, FROM_FILE, &e->notes);
     messages(j, FROM_MODEL, v->hints);
@@ -406,6 +435,35 @@ static void estimates(PeJson *j, const PeView *v) {
     pe_json_close(j, ']');
 }
 
+static void bootstrap(PeJson *j, const PeView *v) {
+    const PeBootResult *b = v->boot;
+    const PeProblem p = {v->model, v->tape, v->data};
+    char text[600];
+    if (!b) return;
+    pe_report_boot_verdict(v, text, sizeof text);
+    pe_json_open(j, "bootstrap", '{');
+    pe_json_str(j, "draw", DRAWS[b->method]);
+    pe_json_int(j, "refits", b->refits);
+    pe_json_int(j, "failed", b->failed);
+    pe_json_num(j, "seed", (f64)b->seed);
+    pe_json_str(j, "summary", text);
+    pe_json_open(j, "estimates", '[');
+    for (int i = 0; i < b->nfree; i++) {
+        int run;
+        const int slot = pe_problem_slot(&p, i, &run);
+        pe_json_open(j, NULL, '{');
+        pe_json_str(j, "name", v->model->sym[v->model->param_sym[slot]].name);
+        pe_json_str(j, "run", run < 0 ? NULL : v->data->run_names[run]);
+        pe_json_num(j, "bias", b->bias[i]);
+        pe_json_num(j, "standard_error", b->se[i]);
+        pe_json_num(j, "lower", b->lo[i]);
+        pe_json_num(j, "upper", b->hi[i]);
+        pe_json_close(j, '}');
+    }
+    pe_json_close(j, ']');
+    pe_json_close(j, '}');
+}
+
 /* How the fit went, in a sentence that starts with the status. */
 static void summarize(const PeView *v, const char *status, char *text, size_t cap) {
     const char *why = reason(v);
@@ -428,6 +486,7 @@ static bool outcome(PeEngine *e, PeJson *j, const PeView *v, const char *status,
     pe_json_num(j, "seed", e->seed);
     if (!strcmp(status, "failed")) return false;
     estimates(j, v);
+    bootstrap(j, v);
     char *report = pe_report(e->s, false, max_points);
     if (report) pe_json_str(j, "report", report);
     else j->failed = true;
@@ -526,12 +585,17 @@ static bool choose(PeEngine *e, const PeView *v, const PeEngineChart *want, PeCh
 static bool caption(const PeEngine *e, const PeView *v, const PeChart *c, const PeChartInfo *info, char *out, size_t cap) {
     const bool curves = c->kind == PE_CHART_FIT || c->kind == PE_CHART_EQUATION, warn = !sound(v);
     size_t len = 0;
+    char from[60] = "", gaps[200] = "";
+    if (info->boot) snprintf(from, sizeof from, " from %d bootstrap refits", v->boot->refits - v->boot->failed);
+    if (info->boot) pe_chart_gaps(v, c, gaps, sizeof gaps);
     out[0] = 0;
     if (warn) {
         summarize(v, status_name(e, v), out, cap);
+    } else if (info->no_band) {
+        snprintf(out, cap, "%s", gaps);
     } else if (curves && c->ci) {
-        snprintf(out, cap, "%g%% pointwise bands. Darker: the curve itself.%s", v->level * 100,
-                 c->pi && pe_equation_measured(v->model, c->eq) ? " Lighter: one new measurement." : "");
+        snprintf(out, cap, "%g%% pointwise bands%s. Darker: the curve itself.%s%s%s", v->level * 100, from,
+                 c->pi && pe_equation_measured(v->model, c->eq) ? " Lighter: one new measurement." : "", gaps[0] ? " " : "", gaps);
     }
     len = strlen(out);
     if (c->kind == PE_CHART_SENSITIVITY && len < cap)
@@ -562,9 +626,13 @@ const u8 *pe_engine_chart(PeEngine *e, const PeEngineChart *want) {
     if (!choose(e, &v, want, &c)) return NULL;
     c.ci = want->bands;
     c.pi = want->bands && v.model->weight_column < 0; /* weight 1 is often far from the weights in the data */
+    c.boot = want->bands;
     pe_chart_forget();
     PeChartInfo info = {0};
-    if (c.input >= 0 && c.kind != PE_CHART_RESIDUALS) info = pe_chart_prepare(&v, &c);
+    if (c.input >= 0 && c.kind != PE_CHART_RESIDUALS) {
+        pe_chart_bands(&v, &c, INFINITY);
+        info = pe_chart_prepare(&v, &c);
+    }
     if (c.kind == PE_CHART_SENSITIVITY && (want->curve < 1 || want->curve > info.n)) {
         pe_diag_add(&e->errors, 0, 0, 0, "The curve must be from 1 to %d.", info.n);
         return NULL;
@@ -639,10 +707,14 @@ const char *pe_engine_predict_json(PeEngine *e) {
         const PeBandRequest r = {(int)(c % neq), -1, at->run, at->x, 0, 0, 1};
         computed = pe_band(&p, v.params, sound(&v) ? v.stats : NULL, v.level, &r, NULL, y + c, ci + 2 * c, pi + 2 * c, NULL);
     }
-    if (good && !computed) {
+    f64 *work = v.boot && computed ? malloc(pe_boot_limits_work(v.boot_fits) * sizeof *work) : NULL;
+    if (good && (!computed || (v.boot && !work))) {
         free(y);
         return NULL;
     }
+    for (size_t c = 0; c < cells && work; c++)
+        pe_boot_limits(v.boot_fits, (int)(c % neq), e->points[c / neq].run, e->points[c / neq].x, v.level, ci + 2 * c, pi + 2 * c, work);
+    free(work);
 
     begin(e, j, &v);
     int gaps = 0;
@@ -652,11 +724,20 @@ const char *pe_engine_predict_json(PeEngine *e) {
         snprintf(text, sizeof text, "%s has no finite value at point %d.", m->sym[m->eq_sym[c % neq]].name, (int)(c / neq) + 1);
         message(j, FROM_FIT, text, NULL);
     }
+    int bare = 0; /* values without limits, which the bootstrap could not give */
+    for (size_t c = 0; c < cells && v.boot; c++) {
+        if (!isfinite(y[c]) || isfinite(ci[2 * c]) || bare++ >= 20) continue;
+        char text[160];
+        snprintf(text, sizeof text, "The bootstrap gives no limits for %s at point %d.", m->sym[m->eq_sym[c % neq]].name, (int)(c / neq) + 1);
+        message(j, FROM_FIT, text, NULL);
+    }
+    if (bare > 20) message(j, FROM_FIT, "The bootstrap gives no limits at more points.", NULL);
     if (gaps > 20) message(j, FROM_FIT, "More points have no finite value; their values are null.", NULL);
     if (good && sound(&v) && m->weight_column >= 0)
         message(j, FROM_FIT, "No limits are given for a new measurement, because its weight is not known.", NULL);
     begin_rest(e, j, &v);
     outcome(e, j, &v, status, 0);
+    if (good && sound(&v)) pe_json_str(j, "intervals_from", v.boot ? "bootstrap" : "fit");
     pe_json_open(j, "predictions", '[');
     for (size_t c = 0; c < cells; c++) {
         const Point *at = &e->points[c / neq];

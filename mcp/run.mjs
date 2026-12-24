@@ -54,6 +54,7 @@ export async function runTool(tool, args, files) {
   };
   if (tool === 'check_model') return {result: answer('check_json')};
   call('fit', e, args.level ?? 0.95, args.starts ?? 1, args.seed ?? 1);
+  if (args.bootstrap) call('bootstrap', e, args.bootstrap.draw ?? 'auto', args.bootstrap.refits ?? 2000, args.bootstrap.seed ?? 1);
   if (tool === 'fit_model') return {result: answer('fit_json')};
   if (tool === 'predict') return {result: answer('predict_json')};
   if (tool !== 'plot') throw new Error(`There is no tool ${tool}.`);

@@ -42,4 +42,12 @@ bool pe_boot_step(PeBoot *b, int steps);
  * them. False, with a message, when too few refits succeeded; se is then NaN. */
 bool pe_boot_summarise(PeBoot *b, f64 level, PeDiags *warnings);
 const PeBootResult *pe_boot_result(const PeBoot *b);
+
+/* After a summary that succeeded: limits for equation eq at one point, from the same refits. in holds a
+ * value for every input. ci is for the curve itself. pi is for one new measurement of weight 1 in this
+ * run, and NaN where the equation is not measured. Each refit keeps one drawn error for every point, so
+ * limits along a curve are smooth. work needs pe_boot_limits_work doubles. False, with NaN in both, when
+ * any refit has no value there, when the curve must be above 0 there and is not, or when whole runs were drawn and the equation differs by run. */
+size_t pe_boot_limits_work(const PeBoot *b);
+bool pe_boot_limits(const PeBoot *b, int eq, int run, const f64 *in, f64 level, f64 ci[2], f64 pi[2], f64 *work);
 void pe_boot_free(PeBoot *b);

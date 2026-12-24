@@ -27,6 +27,12 @@ bool pe_engine_point_value(PeEngine *e, const char *input, f64 value);
  * when it could not begin or failed; a fit that did not settle is true and says so in the result. */
 bool pe_engine_fit(PeEngine *e, f64 level, int starts, f64 seed);
 
+/* After pe_engine_fit, and also to the end. draw is "auto", "residuals", "fitted", "rows" or "runs"; auto takes
+ * the residuals, or the fitted distribution when the objective names one. refits is 100 to 20000. The
+ * results then hold the bootstrap too, and the limits of predictions and charts come from it. False
+ * for a bad request, which is an error, and when this fit or data allow none, which is a warning. */
+bool pe_engine_bootstrap(PeEngine *e, const char *draw, int refits, f64 seed);
+
 /* A chart of the fit. kind is "fit", "equation", "residuals" or "sensitivity". NULL for equation or
  * x_axis takes the first that suits; residuals also go against "predicted". curve counts from 1 and
  * matters to sensitivity only. A fit without intervals gets no bands and says why in the picture. */

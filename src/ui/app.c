@@ -31,7 +31,7 @@ void pe_app_shutdown(void) {
 bool pe_app_busy(void) {
     PeView v;
     pe_session_view(session, &v);
-    return (v.started && v.fit_status == PE_FIT_RUNNING) || v.boot_running;
+    return (v.started && v.fit_status == PE_FIT_RUNNING) || v.boot_running || pe_plots_busy();
 }
 
 void pe_app_event(const SDL_Event *e) { pe_files_event(e); }

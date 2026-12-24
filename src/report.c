@@ -441,7 +441,7 @@ char *pe_report(const PeSession *s, bool alone, int max_points) {
     if (sound && max_points > 0) {
         for (int eq = 0; eq < v.model->neq; eq++) {
             if (!pe_equation_measured(v.model, eq)) continue;
-            pe_text_put(&t, "\nPredictions at the measurements\n");
+            pe_text_put(&t, "\nPredictions at the measurements%s\n", v.boot ? ", with the limits of the fit" : "");
             t.failed = !predictions(&t, &v, eq, max_points) || t.failed;
         }
         if (weighted) pe_text_put(&t, "No prediction intervals: the weight of a new measurement is not known.\n");

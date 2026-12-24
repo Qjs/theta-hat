@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 enum { MAX_SERIES = PE_CHART_SERIES, POINTS = 200 };
 
@@ -24,6 +25,9 @@ static struct {
     f64 *obs_x, *obs_y;
     int *obs;      /* measurement index of each point */
     bool curves;
+    bool boot;     /* ci and pi come from the bootstrap */
+    int banded, gaps; /* places done so far, of n * POINTS, and those without a band */
+    f64 *work;     /* for pe_boot_limits; NULL without memory */
     bool fresh;    /* just worked out: fit the axes */
 } plot;
 
@@ -33,12 +37,14 @@ void pe_chart_forget(void) {
     free(plot.obs_x);
     free(plot.obs_y);
     free(plot.obs);
+    free(plot.work);
     memset(&plot, 0, sizeof plot);
 }
 
 static void work_out(const PeView *v, const PeChart *c) {
     const int eq = c->eq, x = c->input, picked = c->kind == PE_CHART_SENSITIVITY ? c->series : 0;
-    if (plot.valid && plot.version == v->version && plot.chart.kind == c->kind && plot.chart.eq == eq && plot.chart.input == x &&
+    const bool boot = c->boot && v->boot && c->kind != PE_CHART_RESIDUALS && c->kind != PE_CHART_SENSITIVITY;
+    if (plot.valid && plot.boot == boot && plot.version == v->version && plot.chart.kind == c->kind && plot.chart.eq == eq && plot.chart.input == x &&
         plot.picked == picked)
         return;
     pe_chart_forget();
@@ -47,6 +53,7 @@ static void work_out(const PeView *v, const PeChart *c) {
     plot.chart = *c;
     plot.picked = picked;
     plot.fresh = true;
+    plot.boot = boot;
     const PeDataset *d = v->data;
     const PeProblem p = {v->model, v->tape, d};
     const size_t nobs = (size_t)d->nobs;
@@ -66,7 +73,8 @@ static void work_out(const PeView *v, const PeChart *c) {
     if (x < 0 || c->kind == PE_CHART_RESIDUALS) return;
     plot.n = pe_plot_series(d, v->model, eq, x, plot.series, MAX_SERIES, &plot.total);
     if (!v->params) return;
-    const PeStats *st = v->stats && v->stats->intervals_ok ? v->stats : NULL;
+    const PeStats *st = v->stats && v->stats->intervals_ok && !boot ? v->stats : NULL;
+    if (boot) plot.work = malloc(pe_boot_limits_work(v->boot_fits) * sizeof *plot.work);
     if (c->kind == PE_CHART_SENSITIVITY) plot.sens = malloc((size_t)POINTS * (size_t)pe_problem_nfree(&p) * sizeof(f64));
     plot.curves = true;
     for (int i = 0; i < plot.n && plot.curves; i++) {
@@ -80,10 +88,45 @@ static void work_out(const PeView *v, const PeChart *c) {
 
 PeChartInfo pe_chart_prepare(const PeView *v, const PeChart *c) {
     work_out(v, c);
-    PeChartInfo info = {plot.n, plot.total, plot.series, plot.obs_x && plot.obs_y && plot.obs};
+    PeChartInfo info = {plot.n, plot.total, plot.series, plot.obs_x && plot.obs_y && plot.obs, plot.boot, 1, plot.gaps, false};
+    if (plot.boot && plot.n) {
+        info.bands_done = (f64)plot.banded / (plot.n * POINTS);
+        info.no_band = plot.gaps == plot.n * POINTS;
+    }
     if (v->params) info.ok = info.ok && (c->kind == PE_CHART_RESIDUALS ? plot.yhat != NULL : plot.curves);
     if (c->kind == PE_CHART_SENSITIVITY) info.ok = info.ok && plot.sens;
     return info;
+}
+
+bool pe_chart_bands(const PeView *v, const PeChart *c, f64 budget_ms) {
+    work_out(v, c);
+    if (!plot.boot || !plot.curves) return true;
+    const clock_t begin = clock();
+    const int all = plot.n * POINTS;
+    while (plot.banded < all) {
+        const int i = plot.banded / POINTS, k = plot.banded % POINTS;
+        f64 at[PE_MAX_INPUTS], *ci = plot.ci[i] + 2 * k, *pi = plot.pi[i] + 2 * k;
+        memcpy(at, plot.series[i].held, sizeof at);
+        at[c->input] = plot.px[i][k];
+        ci[0] = ci[1] = pi[0] = pi[1] = NAN;
+        if (!plot.work || !pe_boot_limits(v->boot_fits, c->eq, plot.series[i].run, at, v->level, ci, pi, plot.work)) plot.gaps++;
+        if (++plot.banded == all) plot.fresh = true; /* the axes must show them too */
+        else if ((f64)(clock() - begin) * 1000 / CLOCKS_PER_SEC >= budget_ms) return false;
+    }
+    return true;
+}
+
+void pe_chart_gaps(const PeView *v, const PeChart *c, char *out, size_t cap) {
+    work_out(v, c);
+    if (cap) *out = 0;
+    if (!plot.boot || !plot.gaps) return;
+    bool inputs[PE_MAX_INPUTS], per_run;
+    pe_plot_depends(v->model, c->eq, inputs, &per_run);
+    const char *name = pe_equation_name(v->model, c->eq);
+    if (!plot.work) snprintf(out, cap, "There is not enough memory for the bootstrap bands.");
+    else if (per_run && v->boot->method == PE_BOOT_RUN)
+        snprintf(out, cap, "Drawing whole runs says nothing about parameters that belong to one run, so %s has no bootstrap bands.", name);
+    else snprintf(out, cap, "The bootstrap gives no band where %s has no value in some of the refits.", name);
 }
 
 /* ---- drawing ------------------------------------------------------------------- */
@@ -223,7 +266,7 @@ static void draw_curves(const PeView *v, const PeChart *c, f32 height, bool inte
     const int eq = c->eq, x = c->input;
     if (!plot.obs_x || !plot.obs_y || !plot.obs || !begin_plot(pe_input_name(m, x), pe_equation_name(m, eq), plot.n > 1, height)) return;
     const PeDataset *d = v->data;
-    const bool bands = v->stats && v->stats->intervals_ok, measured = pe_equation_measured(m, eq), many = measured && d->nobs > MANY;
+    const bool bands = v->stats && v->stats->intervals_ok && (!plot.boot || plot.banded == plot.n * POINTS), measured = pe_equation_measured(m, eq), many = measured && d->nobs > MANY;
     char label[120];
     for (int i = 0; i < plot.n && plot.curves; i++) { /* bands below, then lines, then points; many points go below the lines */
         series_label(v, i, label, sizeof label);

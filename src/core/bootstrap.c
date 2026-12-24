@@ -1,5 +1,6 @@
 #include "core/bootstrap.h"
 #include "core/likelihood.h"
+#include "core/plotdata.h"
 #include "core/rng.h"
 
 #include <math.h>
@@ -10,10 +11,12 @@ struct PeBoot {
     PeProblem p, drawn;   /* the data as measured, and the data set being fitted */
     PeDataset set;        /* of drawn; borrows the inputs and run names */
     PeBootResult r;
-    f64 df, scatter;      /* scatter: of the fitted distribution, for weight 1 */
+    f64 df, error_df;     /* what is left to judge the spread of the refits from, and that of the errors */
+    f64 scatter;          /* of the fitted distribution, for weight 1 */
     int npool, nrow;      /* residuals to draw from; rows with measurements */
     PeFit *fit;           /* NULL between refits */
     f64 *numbers;         /* everything below points into this block or the next */
+    f64 *sets;            /* refits x nfree: each good refit, in order; NaN for a parameter it says nothing about */
     f64 *x, *lo, *hi, *yhat, *pool, *start, *low, *high;
     int *integers;
     int *rows, *group, *group_n; /* rows with measurements, by run; where each one's group begins and its size */
@@ -39,7 +42,7 @@ static bool fill_pool(PeBoot *b, const PeStats *s) {
     if (!jac) return false;
     const bool ok = pe_predict(&b->p, b->x, b->yhat, jac, jac + (size_t)m * (size_t)n, NULL);
     f64 mean = 0, square = 0;
-    if (b->r.method == PE_BOOT_FITTED) { /* it needs the predictions only */
+    if (b->r.method == PE_BOOT_FITTED || pe_objective_relative(b->p.m->objective)) { /* the distribution gives the errors */
         free(jac);
         return ok;
     }
@@ -110,7 +113,7 @@ PeBoot *pe_boot_begin(const PeProblem *p, const f64 *x, const f64 *lo, const f64
     const size_t refits = (size_t)(o->refits > 0 ? CLAMP(o->refits, PE_BOOT_LEAST, PE_BOOT_MOST) : PE_BOOT_DEFAULT);
     PeBoot *b = calloc(1, sizeof *b);
     if (b) {
-        b->numbers = calloc((6 + 4 + refits) * n + 4 * m, sizeof *b->numbers);
+        b->numbers = calloc((6 + 4 + 2 * refits) * n + 4 * m, sizeof *b->numbers);
         b->integers = calloc(2 * m + 5 * rows + 2 * runs + n, sizeof *b->integers);
     }
     if (!b || !b->numbers || !b->integers) {
@@ -125,7 +128,8 @@ PeBoot *pe_boot_begin(const PeProblem *p, const f64 *x, const f64 *lo, const f64
     for (int i = 0; i < ARRAY_LEN(by_param); i++, at += n) *by_param[i] = at;
     f64 **const by_obs[] = {&b->yhat, &b->pool, &b->set.obs_y, &b->set.obs_w};
     for (int i = 0; i < ARRAY_LEN(by_obs); i++, at += m) *by_obs[i] = at;
-    b->r.values = at;
+    b->r.values = at, at += refits * n;
+    b->sets = at;
     int *in = b->integers;
     int **const by_row[] = {&b->rows, &b->group, &b->group_n, &b->times, &b->set.row_run};
     for (int i = 0; i < ARRAY_LEN(by_row); i++, in += rows) *by_row[i] = in;
@@ -142,13 +146,19 @@ PeBoot *pe_boot_begin(const PeProblem *p, const f64 *x, const f64 *lo, const f64
         b->r.se[i] = NAN;
     }
     b->df = o->method == PE_BOOT_RUN ? p->s->nrun - 1 : s->df;
+    b->error_df = s->df;
     b->set.in = p->s->in;
     b->set.run_names = p->s->run_names;
     b->set.nrow = p->s->nrow;
     b->set.ninput = p->s->ninput;
     b->drawn = (PeProblem){p->m, p->t, &b->set};
     b->scatter = p->m->objective == PE_GAMMA ? 1 / s->s2 : sqrt(s->s2);
-    const bool ready = o->method == PE_BOOT_RESIDUAL || o->method == PE_BOOT_FITTED ? fill_pool(b, s) : (group_rows(b, has_per_run(p->m)), b->nrow > 1);
+    bool ready = fill_pool(b, s); /* rows and runs need it only for the errors of new measurements */
+    if (o->method == PE_BOOT_ROW || o->method == PE_BOOT_RUN) {
+        group_rows(b, has_per_run(p->m));
+        if (!ready) b->npool = 0;
+        ready = b->nrow > 1;
+    }
     if (!ready) {
         pe_boot_free(b);
         pe_diag_add(d, 0, 0, 0, "This data has nothing to draw from in that way, or there is not enough memory.");
@@ -245,11 +255,13 @@ static bool begin_refit(PeBoot *b) {
 static void keep(PeBoot *b) {
     const f64 *x = pe_fit_params(b->fit);
     const int n = pe_problem_nfree(&b->drawn);
+    f64 *set = b->sets + (size_t)(b->r.done - b->r.failed) * (size_t)b->r.nfree;
+    for (int j = 0; j < b->r.nfree; j++) set[j] = NAN;
     for (int i = 0; i < n; i++) {
         bool own;
         const int j = original(b, i, &own);
         if (own && b->r.method == PE_BOOT_RUN) continue;
-        b->r.values[(size_t)j * (size_t)b->r.refits + (size_t)b->r.count[j]++] = x[i];
+        b->r.values[(size_t)j * (size_t)b->r.refits + (size_t)b->r.count[j]++] = set[j] = x[i];
     }
 }
 
@@ -282,6 +294,16 @@ static f64 quantile(const f64 *v, int n, f64 p) {
     return v[i] + (at - i) * (v[i + 1] - v[i]);
 }
 
+/* Plain percentiles are too narrow for few data. Drawing n rows from n gives a spread that is smaller
+ * by the square root of df/n, which residuals were already corrected for. */
+static f64 widen(const PeBoot *b) {
+    if (b->r.method == PE_BOOT_RESIDUAL || b->r.method == PE_BOOT_FITTED) return 1;
+    return sqrt((b->r.method == PE_BOOT_RUN ? b->p.s->nrun : b->p.s->nobs) / b->df);
+}
+
+/* The share of the refits beyond each limit: what would give Student's t for a straight line. */
+static f64 tail(const PeBoot *b, f64 level) { return 0.5 * erfc(pe_t_quantile(0.5 + level / 2, b->df) * widen(b) / sqrt(2)); }
+
 bool pe_boot_summarise(PeBoot *b, f64 level, PeDiags *w) {
     PeBootResult *r = &b->r;
     const int good = r->done - r->failed;
@@ -296,13 +318,8 @@ bool pe_boot_summarise(PeBoot *b, f64 level, PeDiags *w) {
     if (r->failed > 0.05 * r->refits)
         pe_diag_add(w, 0, 0, 0, "%.1f%% of the refits failed. The intervals leave them out, so they may be too narrow.",
                     100.0 * r->failed / r->refits);
-    /* Plain percentiles are too narrow for few data. Drawing n rows from n gives a spread that is
-     * smaller by the square root of df/n, which residuals were already corrected for, and the
-     * percentiles are those that would give Student's t for a straight line. */
-    const f64 units = r->method == PE_BOOT_RUN ? b->p.s->nrun : b->p.s->nobs;
-    const f64 widen = r->method == PE_BOOT_RESIDUAL || r->method == PE_BOOT_FITTED ? 1 : sqrt(units / b->df);
-    const f64 tail = 0.5 * erfc(pe_t_quantile(0.5 + level / 2, b->df) * widen / sqrt(2));
-    if (tail * good < 5 && !few_runs)
+    const f64 beyond = tail(b, level);
+    if (beyond * good < 5 && !few_runs)
         pe_diag_add(w, 0, 0, 0, "The limits rest on fewer than 5 of the refits on each side. Use more refits.");
     for (int j = 0; j < r->nfree; j++) {
         f64 *v = r->values + (size_t)j * (size_t)r->refits, mean = 0, square = 0;
@@ -313,11 +330,81 @@ bool pe_boot_summarise(PeBoot *b, f64 level, PeDiags *w) {
         for (int k = 0; k < n; k++) mean += (v[k] - b->x[j]) / n; /* about the estimate, for precision */
         for (int k = 0; k < n; k++) square += (v[k] - b->x[j] - mean) * (v[k] - b->x[j] - mean);
         r->bias[j] = mean;
-        r->se[j] = sqrt(square / (n - 1)) * widen;
-        r->lo[j] = quantile(v, n, tail);
-        r->hi[j] = quantile(v, n, 1 - tail);
+        r->se[j] = sqrt(square / (n - 1)) * widen(b);
+        r->lo[j] = quantile(v, n, beyond);
+        r->hi[j] = quantile(v, n, 1 - beyond);
     }
     return true;
 }
 
 const PeBootResult *pe_boot_result(const PeBoot *b) { return &b->r; }
+
+/* ---- limits for a curve ----------------------------------------------------------------- */
+
+size_t pe_boot_limits_work(const PeBoot *b) { return 2 * (size_t)b->r.refits + pe_predict_work(&b->p); }
+
+/* A new error for weight 1, wide times as large as the fit found, added to m or multiplying it. Drawn
+ * residuals are blurred a little, keeping their variance: a few of them alone would never show an
+ * error larger than any yet seen. */
+static f64 new_measurement(const PeBoot *b, f64 m, f64 wide, u64 random) {
+    const PeObjective o = b->p.m->objective;
+    if (o != PE_LEAST_SQUARES || b->r.method == PE_BOOT_FITTED)
+        return pe_lik_draw(o, m, o == PE_GAMMA ? b->scatter / (wide * wide) : b->scatter * wide, &random);
+    if (b->npool < 2) return NAN;
+    const f64 blur = 1.06 * pow(b->npool, -0.2), drawn = b->pool[pick(&random, b->npool)];
+    return m + wide * (drawn + blur * pe_lik_draw(PE_NORMAL, 0, b->scatter, &random)) / sqrt(1 + blur * blur);
+}
+
+bool pe_boot_limits(const PeBoot *b, int eq, int run, const f64 *in, f64 level, f64 ci[2], f64 pi[2], f64 *work) {
+    const PeModel *m = b->p.m;
+    const PeTape *t = b->p.t;
+    const int n = b->r.done - b->r.failed, first = eq * (1 + m->nparam);
+    ci[0] = ci[1] = pi[0] = pi[1] = NAN;
+    if (eq < 0 || eq >= m->neq || run < 0 || run >= b->p.s->nrun || b->r.done < b->r.refits || n < PE_BOOT_LEAST / 2) return false;
+    bool inputs[PE_MAX_INPUTS], per_run;
+    pe_plot_depends(m, eq, inputs, &per_run);
+    if (per_run && b->r.method == PE_BOOT_RUN) return false;
+    const bool measured = pe_equation_measured(m, eq), relative = measured && pe_objective_relative(m->objective);
+    f64 *curve = work, *one = curve + b->r.refits, *at = one + b->r.refits, *out = at + t->nin, *reg = out + t->nout;
+    int index[PE_MAX_PARAMS];
+    if (m->ninput) memcpy(at, in, (size_t)m->ninput * sizeof *at);
+    for (int j = 0; j < m->nparam; j++) index[j] = pe_problem_free_index(&b->p, j, run);
+    f64 middle = 0;
+    for (int k = -1; k < n; k++) { /* the estimates first */
+        const f64 *x = k < 0 ? b->x : b->sets + (size_t)k * (size_t)b->r.nfree;
+        for (int j = 0; j < m->nparam; j++) at[m->ninput + j] = x[index[j]];
+        pe_tape_eval(t, at, out, reg);
+        const f64 y = out[first];
+        if (!isfinite(y) || (k < 0 && relative && !(y > 0))) return false;
+        if (k < 0) middle = y;
+        else curve[k] = y;
+    }
+    if (measured) {
+        /* As for the parameters, allow for few data: here by widening both parts to what gives
+         * Student's t for a straight line with normal errors. */
+        const f64 z = pe_lik_quantile(PE_NORMAL, 0.5 + level / 2, 0, 1);
+        const f64 wide = widen(b) * pe_t_quantile(0.5 + level / 2, b->df) / z, error = pe_t_quantile(0.5 + level / 2, b->error_df) / z;
+        for (int k = 0; k < n; k++) {
+            if (relative && !(curve[k] > 0)) {
+                one[k] = 0; /* no such distribution: it ranks below every measurement */
+                continue;
+            }
+            const f64 y = relative ? middle * pow(curve[k] / middle, wide) : middle + wide * (curve[k] - middle);
+            one[k] = new_measurement(b, y, error, stream(b->r.seed, b->r.refits + k));
+        }
+        qsort(one, (size_t)n, sizeof *one, rising);
+        if (isfinite(one[0])) {
+            pi[0] = quantile(one, n, 0.5 - level / 2);
+            pi[1] = quantile(one, n, 0.5 + level / 2);
+        }
+    }
+    qsort(curve, (size_t)n, sizeof *curve, rising);
+    ci[0] = quantile(curve, n, tail(b, level));
+    ci[1] = quantile(curve, n, 1 - tail(b, level));
+    if (relative) ci[0] = MAX(ci[0], 0); /* the true curve is above 0, so nothing is lost */
+    if (isfinite(pi[0])) { /* the two allow for few data in different ways, which shows near 0 */
+        pi[0] = MIN(pi[0], ci[0]);
+        pi[1] = MAX(pi[1], ci[1]);
+    }
+    return true;
+}

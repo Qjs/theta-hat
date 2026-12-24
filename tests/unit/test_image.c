@@ -35,12 +35,58 @@ static void test_image_of_every_example_and_kind(void) {
         while (!pe_equation_measured(v.model, eq)) eq++;
         for (int kind = PE_CHART_FIT; kind <= PE_CHART_SENSITIVITY; kind++) {
             if (!v.model->ninput && kind != PE_CHART_RESIDUALS) continue; /* no axis to draw it against */
-            u8 *px = image(&v, (PeChart){(PeChartKind)kind, eq, v.model->ninput ? 0 : -1, 0, true, true}, false);
+            u8 *px = image(&v, (PeChart){(PeChartKind)kind, eq, v.model->ninput ? 0 : -1, 0, true, true, false}, false);
             TEST_ASSERT_GREATER_THAN_INT_MESSAGE(100, count_series(px), pe_example_title(i));
             for (int k = 0; k < W * H; k++) TEST_ASSERT_EQUAL_INT(255, px[4 * k + 3]);
             free(px);
         }
     }
+    pe_session_free(s);
+}
+
+/* Bands from a bootstrap are worked out bit by bit and then drawn in place of those of the fit. */
+static void test_image_with_bootstrap_bands(void) {
+    PeSession *s = pe_session_new();
+    TEST_ASSERT_TRUE(pe_session_load_example(s, 0));
+    TEST_ASSERT_TRUE(pe_session_fit(s, NULL));
+    PeView v;
+    while (pe_session_view(s, &v), v.fit_status == PE_FIT_RUNNING) pe_session_tick(s, 100);
+    PeChart c = {.kind = PE_CHART_FIT, .ci = true, .pi = true, .boot = true};
+    u8 *before = image(&v, c, false);
+    TEST_ASSERT_FALSE(pe_chart_prepare(&v, &c).boot); /* there is none yet */
+    TEST_ASSERT_TRUE(pe_session_bootstrap(s, &(PeBootOptions){PE_BOOT_RESIDUAL, 500, 1}));
+    while (pe_session_view(s, &v), v.boot_running) pe_session_tick(s, 100);
+    PeChartInfo info = pe_chart_prepare(&v, &c);
+    TEST_ASSERT_TRUE(info.ok && info.boot && info.bands_done == 0);
+    TEST_ASSERT_FALSE(pe_chart_bands(&v, &c, 0));
+    info = pe_chart_prepare(&v, &c);
+    TEST_ASSERT_TRUE(info.bands_done > 0 && info.bands_done < 1);
+    int calls = 0;
+    while (!pe_chart_bands(&v, &c, 0)) calls++;
+    TEST_ASSERT_GREATER_THAN_INT(100, calls);
+    info = pe_chart_prepare(&v, &c);
+    TEST_ASSERT_TRUE(info.bands_done == 1 && info.gaps == 0);
+    char why[200];
+    pe_chart_gaps(&v, &c, why, sizeof why);
+    TEST_ASSERT_EQUAL_STRING("", why);
+    u8 *after = image(&v, c, false), *again = image(&v, c, false);
+    TEST_ASSERT_TRUE(memcmp(before, after, W * H * 4) != 0);
+    TEST_ASSERT_EQUAL_MEMORY(after, again, W * H * 4);
+    c.boot = false;
+    u8 *fit = image(&v, c, false);
+    TEST_ASSERT_EQUAL_MEMORY(before, fit, W * H * 4);
+    int tinted = 0, both = 0; /* the bands themselves are there, and much the same */
+    for (int i = 0; i < W * H; i++) {
+        const bool a = before[4 * i + 2] > before[4 * i] + 10, b = after[4 * i + 2] > after[4 * i] + 10;
+        tinted += a;
+        both += a && b;
+    }
+    TEST_ASSERT_GREATER_THAN_INT(W * H / 20, both);
+    TEST_ASSERT_GREATER_THAN_INT(tinted * 7 / 10, both);
+    free(before);
+    free(after);
+    free(again);
+    free(fit);
     pe_session_free(s);
 }
 
@@ -180,6 +226,7 @@ static void test_image_refuses_what_it_cannot_draw(void) {
 
 void suite_image(void) {
     RUN_TEST(test_image_of_every_example_and_kind);
+    RUN_TEST(test_image_with_bootstrap_bands);
     RUN_TEST(test_image_puts_points_where_they_belong);
     RUN_TEST(test_image_shows_the_curve_among_many_points);
     RUN_TEST(test_image_repeats_and_changes);

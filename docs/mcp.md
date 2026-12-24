@@ -48,6 +48,18 @@ Allow one folder that holds only the data for the work at hand, never your home 
 
 Every call stands alone. `predict` and `plot` fit again each time, so they need the model, the data and the start values too.
 
+## Bootstrap
+
+`fit_model`, `predict` and `plot` take `bootstrap`, which refits many data sets drawn from yours to check the intervals. `{}` takes the defaults.
+
+| Field | Meaning |
+|---|---|
+| `draw` | `residuals`, `fitted` (the distribution of the objective), `rows` or `runs`. The default, `auto`, takes the residuals, or the fitted distribution when the objective names one. [What each assumes](../help/model-language.md#checking-the-intervals-with-a-bootstrap) |
+| `refits` | 100 to 20000. The default is 2000. |
+| `seed` | The same seed gives the same result. The default is 1. |
+
+The answer then has a `bootstrap` part with the bias, standard error and limits of each parameter, and a sentence on whether they agree with the fit. The values in `estimates` stay those of the fit. The limits in `predict` and the bands in `plot` come from the bootstrap, and `intervals_from` says so. If your data allow no such bootstrap, a warning says why and the limits are those of the fit.
+
 ## Example
 
 With `examples/exponential-decay` allowed, ask your agent:
@@ -103,6 +115,6 @@ The text rounds each estimate to match its standard error. `fit_model` also list
 |---|---|
 | This server reads no files | Add `--allow` with the folder of your data |
 | There is no file … in the folders this server may read | Check the path. Relative paths start from the first allowed folder. The answer is the same for a missing file and one outside. |
-| This took longer than 60 s and was stopped | Use fewer `starts` or rows, or a larger `--timeout` |
+| This took longer than 60 s and was stopped | Use fewer `starts`, `refits` or rows, or a larger `--timeout` |
 
 Protocol revisions 2026-07-28, 2025-11-25 and 2025-06-18 are supported, over standard input and output only.

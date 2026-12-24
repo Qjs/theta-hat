@@ -398,6 +398,103 @@ static void test_engine_unsound_predictions_have_no_limits(void) {
     pe_engine_free(e);
 }
 
+/* ---- the bootstrap ---- */
+
+static void test_engine_bootstrap(void) {
+    PeEngine *e = line();
+    pe_engine_point(e, NULL);
+    pe_engine_point_value(e, "x", 3);
+    TEST_ASSERT_TRUE(fit(e));
+    const char *j = pe_engine_predict_json(e);
+    lacks(j, "\"bootstrap\"");
+    has(j, "\"intervals_from\":\"fit\"");
+    const f64 before = number(j, "\"predictions\":", "confidence_lower", 0);
+    TEST_ASSERT_TRUE(pe_engine_bootstrap(e, "auto", 1000, 5));
+    j = pe_engine_predict_json(e);
+    has(j, "\"ok\":true");
+    has(j, "\"bootstrap\":{\"draw\":\"residuals\",\"refits\":1000,\"failed\":0,\"seed\":5,\"summary\":\"The bootstrap ");
+    has(j, "\"intervals_from\":\"bootstrap\"");
+    PeView v;
+    pe_session_view(pe_engine_session(e), &v);
+    TEST_ASSERT_TRUE(number(j, "\"bootstrap\":", "bias", 0) == v.boot->bias[0]);
+    TEST_ASSERT_TRUE(number(j, "\"bootstrap\":", "standard_error", 1) == v.boot->se[1]);
+    TEST_ASSERT_TRUE(number(j, "\"bootstrap\":", "lower", 0) == v.boot->lo[0] && number(j, "\"bootstrap\":", "upper", 1) == v.boot->hi[1]);
+    f64 ci[2], pi[2], x = 3, *work = malloc(pe_boot_limits_work(v.boot_fits) * sizeof *work);
+    TEST_ASSERT_TRUE(pe_boot_limits(v.boot_fits, 0, 0, &x, 0.95, ci, pi, work));
+    free(work);
+    TEST_ASSERT_TRUE(ci[0] != before && number(j, "\"predictions\":", "confidence_lower", 0) == ci[0]);
+    TEST_ASSERT_TRUE(number(j, "\"predictions\":", "prediction_upper", 0) == pi[1]);
+    j = pe_engine_fit_json(e);
+    has(j, "\"bootstrap\":{");
+    has(j, "Bootstrap: 1000 refits, drawing residuals, seed 5");
+    has(j, "Predictions at the measurements, with the limits of the fit");
+    pe_engine_free(e);
+}
+
+static void test_engine_bootstrap_ways(void) {
+    PeEngine *e = setup("y = a*x\nobjective gamma", LINE);
+    start(e, "a", 1);
+    TEST_ASSERT_TRUE(fit(e));
+    TEST_ASSERT_TRUE(pe_engine_bootstrap(e, "auto", 200, 1));
+    has(pe_engine_fit_json(e), "\"draw\":\"fitted\"");
+    TEST_ASSERT_TRUE(pe_engine_bootstrap(e, "rows", 200, 1));
+    has(pe_engine_fit_json(e), "\"draw\":\"rows\"");
+    TEST_ASSERT_FALSE(pe_engine_bootstrap(e, "runs", 200, 1)); /* a warning: the fit is still good */
+    const char *j = pe_engine_fit_json(e);
+    has(j, "\"ok\":true");
+    first(j, "warnings", "There is no bootstrap: To draw whole runs, the data need a run column");
+    lacks(j, "\"bootstrap\":{");
+    pe_engine_free(e);
+
+    e = setup("y = a*x + b\nper_run b", "run,x,y\nA,0,1.1\nA,1,2.9\nA,2,5.2\nB,0,3\nB,1,5.1\nB,2,6.8\nC,0,0.1\nC,1,1.8\nC,2,4.1\n");
+    start(e, "a", 1);
+    start(e, "b", 1);
+    pe_engine_point(e, "B");
+    pe_engine_point_value(e, "x", 1);
+    TEST_ASSERT_TRUE(fit(e));
+    TEST_ASSERT_TRUE(pe_engine_bootstrap(e, "runs", 200, 1));
+    j = pe_engine_predict_json(e);
+    has(j, "3 runs these intervals are rough");
+    has(j, "The bootstrap gives no limits for y at point 1");
+    lacks(j, "confidence_lower");
+    has(j, "{\"name\":\"b\",\"run\":\"A\",\"bias\":null,\"standard_error\":null,\"lower\":null,\"upper\":null}");
+    TEST_ASSERT_NOT_NULL(pe_engine_chart(e, &(PeEngineChart){"fit", NULL, NULL, 1, true, false, 400, 300}));
+    j = pe_engine_chart_json(e);
+    has(j, "so y has no bootstrap bands.");
+    lacks(j, "pointwise bands"); /* there are none to explain */
+    pe_engine_free(e);
+}
+
+static void test_engine_bootstrap_refuses(void) {
+    const struct { const char *draw; int refits; f64 seed; const char *why; } bad[] = {
+        {"cards", 200, 1, "auto, residuals, fitted, rows or runs"}, {"rows", 99, 1, "from 100 to 20000"}, {"rows", 200, 0.5, "whole number"}};
+    for (int i = 0; i < ARRAY_LEN(bad); i++) {
+        PeEngine *e = line();
+        TEST_ASSERT_TRUE(fit(e));
+        TEST_ASSERT_FALSE(pe_engine_bootstrap(e, bad[i].draw, bad[i].refits, bad[i].seed));
+        const char *j = pe_engine_fit_json(e);
+        has(j, "\"ok\":false");
+        first(j, "errors", bad[i].why);
+        pe_engine_free(e);
+    }
+    PeEngine *e = setup("y = a*b*x", LINE); /* not determined: no bootstrap, and no limits by another road */
+    start(e, "a", 1);
+    start(e, "b", 1);
+    TEST_ASSERT_TRUE(fit(e));
+    TEST_ASSERT_FALSE(pe_engine_bootstrap(e, "rows", 200, 1));
+    const char *j = pe_engine_fit_json(e);
+    has(j, "\"summary\":\"Not determined");
+    has(j, "There is no bootstrap");
+    lacks(j, "\"bootstrap\":{");
+    lacks(j, "standard_error");
+    pe_engine_free(e);
+    e = setup("y = a*", LINE); /* an earlier error is the one to report */
+    TEST_ASSERT_FALSE(fit(e));
+    TEST_ASSERT_FALSE(pe_engine_bootstrap(e, "rows", 200, 1));
+    lacks(pe_engine_fit_json(e), "There is no bootstrap");
+    pe_engine_free(e);
+}
+
 /* ---- charts ---- */
 
 static PeEngineChart chart(const char *kind) { return (PeEngineChart){kind, NULL, NULL, 1, true, false, 400, 300}; }
@@ -415,6 +512,10 @@ static void test_engine_draws_a_chart(void) {
     c.bands = false;
     TEST_ASSERT_NOT_NULL(pe_engine_chart(e, &c));
     lacks(pe_engine_chart_json(e), "bands.");
+    TEST_ASSERT_TRUE(pe_engine_bootstrap(e, "auto", 300, 1));
+    c.bands = true;
+    TEST_ASSERT_NOT_NULL(pe_engine_chart(e, &c));
+    has(pe_engine_chart_json(e), "95% pointwise bands from 300 bootstrap refits. Darker: the curve itself.");
     c = chart("residuals");
     TEST_ASSERT_NOT_NULL(pe_engine_chart(e, &c));
     has(pe_engine_chart_json(e), "\"x_axis\":\"predicted\"");
@@ -503,6 +604,9 @@ void suite_engine(void) {
     RUN_TEST(test_engine_predicts_each_run);
     RUN_TEST(test_engine_refuses_bad_points);
     RUN_TEST(test_engine_unsound_predictions_have_no_limits);
+    RUN_TEST(test_engine_bootstrap);
+    RUN_TEST(test_engine_bootstrap_ways);
+    RUN_TEST(test_engine_bootstrap_refuses);
     RUN_TEST(test_engine_draws_a_chart);
     RUN_TEST(test_engine_chart_of_an_unsound_fit);
     RUN_TEST(test_engine_refuses_bad_charts);

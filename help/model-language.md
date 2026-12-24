@@ -223,4 +223,14 @@ The Results tab then puts both answers side by side:
 
 A bootstrap checks an estimate; it cannot add information to your data. It does not correct a wrong model, and with very few measurements it is itself only rough. When the bias is small beside the standard error, keep the estimate of the fit.
 
-Some refits may fail. They are counted and left out, with a warning above 5%. The same seed gives the same result again. The bands in the plots and the prediction intervals still come from the fit.
+Some refits may fail. They are counted and left out, with a warning above 5%. The same seed gives the same result again.
+
+After a bootstrap, the Fit and Equations tabs take their bands from the refits. Clear the Bootstrap box there to see those of the fit.
+
+- The confidence band holds the middle of the refitted curves at each point.
+- The prediction band adds one new error to each refit. With least squares the errors are drawn from your residuals, slightly blurred, so the band can be uneven when your errors are. With the other objectives they come from the fitted distribution.
+- Both are widened for few data, as the intervals are.
+- There is no band where the equation has no value in some of the refits, or for an equation with a parameter of one run when whole runs were drawn. The app says so.
+- For the lognormal and gamma objectives, a lower limit stops at 0.
+
+The predictions listed in saved results keep the limits of the fit.

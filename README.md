@@ -52,21 +52,22 @@ Help in the app, also in [help/data-format.md](help/data-format.md) and [help/mo
 - Maximum likelihood with a normal, lognormal or gamma distribution of the errors.
 - Several fits of the same data side by side: AICc, a sentence on which one the data favour, and a histogram with the fitted distributions.
 - Standard errors and 80 to 99% intervals for parameters. Pointwise confidence bands for curves and sub-equations, and prediction bands for measurements.
-- A bootstrap by residuals, the fitted distribution, rows or whole runs: histograms of the refitted parameters, bias, standard errors and intervals beside those of the fit, and a sentence on whether they agree.
+- A bootstrap by residuals, the fitted distribution, rows or whole runs: histograms of the refitted parameters, bias, standard errors and intervals beside those of the fit, and a sentence on whether they agree. It also gives confidence and prediction bands.
 - A plain statement when the data cannot determine a parameter, naming the parameters involved, and no intervals in that case.
 
 ## Limits
 
 - Files up to 8 MB, 10,000 rows, 256 columns, 32 files at a time.
 - 64 fitted parameters, 32 inputs, 64 equations.
-- Bands, prediction intervals and the intervals shown after a fit are linearized. They assume the model is right and that errors are independent and follow the objective: normal and of equal variance after weighting, or the distribution you chose. For strongly curved models or few data they are approximate; the bootstrap checks the intervals of the parameters.
+- Bands, prediction intervals and the intervals shown after a fit are linearized. They assume the model is right and that errors are independent and follow the objective: normal and of equal variance after weighting, or the distribution you chose. For strongly curved models or few data they are approximate; the bootstrap checks them.
+- Bootstrap bands were checked in simulations with 10 points per data set. 95% bands for the curve held it in 94 to 97% of cases, and bands for a new measurement in 93 to 97%. The predictions in saved results keep the limits of the fit.
 - A fit finds a minimum near its start values, which need not be the best one. Try other starts if the curve looks wrong.
 - The normal, lognormal and gamma objectives take one measured column and no weights. The gamma has a constant shape. In simulations with a gamma of shape 1.5, a very strong scatter, 95% intervals for a scale parameter held the truth in 93% of cases.
 - AICc compares only the fits you made, for the same measurements.
 - No parameter bounds are applied to the intervals, and none are shown for an estimate that sits on a bound.
 - Built for a desktop-size window. Needs a browser with WebGL 2 and WebAssembly exceptions; tested in Chromium and Firefox on Linux.
 
-Not supported yet: bootstrap bands, bootstraps and comparisons through MCP, custom likelihoods, counts (Poisson) and censored values, differential equations, project files. See [docs/BACKLOG.md](docs/BACKLOG.md).
+Not supported yet: comparisons through MCP, custom likelihoods, counts (Poisson) and censored values, differential equations, project files. See [docs/BACKLOG.md](docs/BACKLOG.md).
 
 ## The original demo
 

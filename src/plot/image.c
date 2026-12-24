@@ -3,6 +3,7 @@
 #include "q_util.h"
 #include "ui/theme.h"
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -60,7 +61,6 @@ static void frame(const PeView *v, const PeChart *c, const char *caption, bool w
 
 u8 *pe_image_chart(const PeView *v, const PeChart *c, const char *caption, bool warn, int width, int height, bool dark, PeDiags *d) {
     if (!drawable(v, c, width, height, d)) return NULL;
-    pe_chart_forget();
     u8 *px = NULL;
     if (!pe_chart_prepare(v, c).ok) {
         pe_diag_add(d, 0, 0, 0, "This chart could not be worked out.");
@@ -81,6 +81,7 @@ u8 *pe_image_chart(const PeView *v, const PeChart *c, const char *caption, bool 
         f32 scale = MIN((f32)width / 800, (f32)height / 500);
         ui_theme_init(MAX(scale, 1));
         ui_theme_set(dark);
+        pe_chart_bands(v, c, INFINITY);
         for (int i = 0; i < FRAMES; i++) frame(v, c, caption, warn, io->DisplaySize);
         for (int i = 3; i < width * height * 4; i += 4) px[i] = 255;
         pe_raster(igGetDrawData(), px, width, height);

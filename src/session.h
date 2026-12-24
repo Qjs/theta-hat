@@ -71,6 +71,7 @@ typedef struct {
     bool boot_running;
     int boot_done, boot_refits;     /* progress while running */
     const PeBootResult *boot;       /* finished, at the view's level */
+    const PeBoot *boot_fits;        /* the same one, for pe_boot_limits */
     const PeDiags *boot_warnings;
     const char *boot_note;          /* why there is none; may be empty */
     const PeComparison *compared;   /* sound fits of these data, also of earlier models; never NULL */

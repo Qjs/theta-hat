@@ -198,7 +198,7 @@ Checks happen at two points, because a file can be well formed and still not sui
 - When run bootstrap draws a run twice, each copy has its own per-run parameters.
 - Defaults **(call)**: 2,000 replicates, 95% level, percentile intervals, with BCa available where the method allows. As built: percentiles set wider for few data, so that a straight line gets the interval of Student's t; residuals are corrected for leverage. No BCa: in simulations these intervals held the truth 94 to 98% of the time.
 - **Prediction intervals** combine parameter uncertainty with a new draw of observation error. The label says whether they are for a new observation in an existing run. If the model has per-run parameters, predictions for a *new* run need a random-effects model, so the tool asks for their values rather than implying they are known.
-- Bands on sub-equations use the same machinery.
+- Bands on sub-equations use the same machinery. As built: a prediction band adds one drawn error to each refit, from the residuals slightly blurred for least squares, or from the fitted distribution. No band is given where any refit has no value.
 - Every replicate gets its own random stream from the seed and its index, so results do not depend on the number of workers. The seed is shown and saved.
 - Failed refits are counted and reported. Above 5% **(call)**, intervals carry a warning.
 
