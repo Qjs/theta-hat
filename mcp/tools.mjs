@@ -60,6 +60,7 @@ const OUTCOME = {
     estimates: list(object({name: text(), run: {type: ['string', 'null']}, bias: {...maybe, description: 'Mean of the refits minus the estimate.'}, standard_error: maybe, lower: maybe, upper: maybe}))}),
 };
 const DETAILS = {sum_of_squares: maybe, iterations: integer, degrees_of_freedom: maybe, residual_sd: maybe,
+  residual_sds: {...list(object({name: text(), value: maybe})), description: 'One for each measured column, when each is weighted by its own scatter.'},
   log_likelihood: maybe, aicc: {...maybe, description: 'Lower is better. Compare it only between fits to the same measurements.'},
   scatter: object({name: text(), value: maybe, standard_error: maybe, lower: maybe, upper: maybe}),
   correlation: {...list(list(maybe)), description: 'Rows and columns in the order of estimates.'}};
@@ -172,6 +173,7 @@ function fitLines(r, report) {
     .map(([c, i, k]) => `  ${label(i)} and ${label(k)}: ${num(c)}`)));
   if (r.sum_of_squares !== undefined)
     lines.push(`Sum of squares ${num(r.sum_of_squares)}${r.degrees_of_freedom === undefined ? '' : `, ${plural(r.degrees_of_freedom, 'degree')} of freedom, residual standard deviation ${num(r.residual_sd)}`}.`);
+  if (r.residual_sds) lines.push(`Residual standard deviation ${r.residual_sds.map(s => `${num(s.value)} for ${s.name}`).join(', ')}.`);
   return lines;
 }
 

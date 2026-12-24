@@ -500,11 +500,24 @@ static void fit_result(PeEngine *e, PeJson *j, int max_points) {
     begin_rest(e, j, &v);
     if (outcome(e, j, &v, status_name(e, &v), max_points)) {
         const bool relative = pe_objective_relative(v.model->objective); /* its residuals are not in the units of the data */
-        if (!relative) pe_json_num(j, "sum_of_squares", v.sse);
+        const bool by_column = v.model->by_column, plain = !relative && !by_column;
+        if (plain) pe_json_num(j, "sum_of_squares", v.sse);
         pe_json_int(j, "iterations", v.iterations);
         if (v.stats) {
             pe_json_num(j, "degrees_of_freedom", v.stats->df);
-            if (!relative) pe_json_num(j, "residual_sd", sqrt(v.stats->s2));
+            if (plain) pe_json_num(j, "residual_sd", sqrt(v.stats->s2));
+            if (by_column) {
+                const PeProblem p = {v.model, v.tape, v.data};
+                pe_json_open(j, "residual_sds", '[');
+                for (int eq = 0; eq < v.model->neq; eq++) {
+                    if (!pe_equation_measured(v.model, eq)) continue;
+                    pe_json_open(j, NULL, '{');
+                    pe_json_str(j, "name", pe_equation_name(v.model, eq));
+                    pe_json_num(j, "value", pe_column_sd(&p, v.stats, eq));
+                    pe_json_close(j, '}');
+                }
+                pe_json_close(j, ']');
+            }
         }
         if (sound(&v)) {
             pe_json_num(j, "log_likelihood", v.stats->loglik);

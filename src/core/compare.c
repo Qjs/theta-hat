@@ -114,7 +114,7 @@ int pe_compare_add(PeComparison *c, const char *model_text, const PeProblem *p, 
         snprintf(why, cap, "AICc needs at least %d measurements for this model.", s->nlik + 2);
         return -1;
     }
-    PeCompared f = {.objective = m->objective, .nlik = s->nlik, .loglik = s->loglik, .aicc = s->aicc, .scatter = s->scatter};
+    PeCompared f = {.objective = m->objective, .by_column = m->by_column, .nlik = s->nlik, .loglik = s->loglik, .aicc = s->aicc, .scatter = s->scatter};
     int *order = malloc((size_t)n * 2 * sizeof *order), *cell = malloc((size_t)n * 2 * sizeof *cell); /* pairs of cell and measurement */
     f64 *work = malloc(pe_predict_work(p) * sizeof *work), *yhat = malloc((size_t)n * sizeof *yhat);
     f.yhat = malloc((size_t)n * 2 * sizeof *f.yhat);

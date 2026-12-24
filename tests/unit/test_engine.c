@@ -287,6 +287,19 @@ static void test_engine_summary_admits_weak_data(void) {
     pe_engine_free(e);
 }
 
+static void test_engine_weights_by_column(void) {
+    char csv[600] = "t,p,q\n";
+    for (int i = 0; i < 10; i++) sprintf(csv + strlen(csv), "%d,%.6f,%.6f\n", i, 2. * i + 1 + 0.03 * sin(i * 12.9898), 500. * i + 90 * sin(i * 7.7));
+    PeEngine *e = setup("p = a*t + b\nq = c*a*t\nobjective least_squares weights by_column", csv);
+    start(e, "a", 1), start(e, "b", 1), start(e, "c", 1);
+    TEST_ASSERT_TRUE(fit(e));
+    const char *j = pe_engine_fit_json(e);
+    has(j, "\"residual_sds\":[{\"name\":\"p\",\"value\":0.0");
+    lacks(j, "\"sum_of_squares\""); /* of weighted residuals, it is always the number of measurements */
+    lacks(j, "hardly counts");
+    pe_engine_free(e);
+}
+
 static void test_engine_fit_options(void) {
     PeEngine *e = line();
     TEST_ASSERT_FALSE(pe_engine_fit(e, 95, 1, 1));
@@ -627,6 +640,7 @@ void suite_engine(void) {
     RUN_TEST(test_engine_equals_the_app);
     RUN_TEST(test_engine_unsound_fits_have_no_intervals);
     RUN_TEST(test_engine_summary_admits_weak_data);
+    RUN_TEST(test_engine_weights_by_column);
     RUN_TEST(test_engine_fit_options);
     RUN_TEST(test_engine_predicts_the_textbook_line);
     RUN_TEST(test_engine_predicts_each_run);

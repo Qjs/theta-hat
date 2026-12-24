@@ -314,7 +314,7 @@ static void draw_residuals(const PeView *v, const PeChart *c, f32 height, bool i
             const int row = d->obs_row[o];
             if (d->obs_eq[o] != eq || (groups > 1 && d->row_run[row] != r)) continue;
             plot.obs_x[n] = x < 0 ? plot.yhat[o] : d->in[row * d->ninput + x];
-            plot.obs_y[n] = pe_plot_residual(m->objective, d->obs_y[o], plot.yhat[o]) * sqrt(d->obs_w[o]);
+            plot.obs_y[n] = pe_plot_residual(m->objective, d->obs_y[o], plot.yhat[o]) * (weighted ? sqrt(d->obs_w[o]) : 1); /* by column, in its own units */
             plot.obs[n++] = o;
         }
         char label[120];

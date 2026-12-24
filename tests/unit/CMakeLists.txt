@@ -16,6 +16,7 @@ add_executable(pe_tests
     test_stats.c
     test_bootstrap.c
     test_job.c
+    test_columns.c
     test_likelihood.c
     test_session.c
     test_examples.c
@@ -69,7 +70,7 @@ else()
     target_include_directories(pe_slow_coverage PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_definitions(pe_slow_coverage PRIVATE PE_TEST_DATA="${CMAKE_SOURCE_DIR}/tests/data")
     target_link_libraries(pe_slow_coverage PRIVATE pe_sym pe_core unity::framework)
-    foreach(kind line decay)
+    foreach(kind line decay columns)
         add_test(NAME pe.coverage.${kind} COMMAND pe_slow_coverage ${kind})
         set_tests_properties(pe.coverage.${kind} PROPERTIES LABELS slow)
     endforeach()

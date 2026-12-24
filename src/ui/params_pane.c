@@ -22,7 +22,7 @@ static bool number_field(const char *param, Field f, f64 *v, bool needed) {
     if (isfinite(*v)) snprintf(text, sizeof text, "%.10g", *v);
     igPushID_Int((int)f);
     igSetNextItemWidth(-1);
-    igInputTextWithHint("##number", needed ? "needed" : "none", text, sizeof text, ImGuiInputTextFlags_AutoSelectAll, NULL, NULL);
+    igInputTextWithHint("##number", needed ? "needed" : f == FIELD_START ? "mean of the data" : "none", text, sizeof text, ImGuiInputTextFlags_AutoSelectAll, NULL, NULL);
     const bool done = igIsItemDeactivatedAfterEdit();
     if (needed && !isfinite(*v)) {
         const ImVec2_c a = igGetItemRectMin(), b = igGetItemRectMax();
@@ -189,7 +189,7 @@ static bool starts_tab(PeSession *s) {
                 igTextColored(ui_color(UI_DIM), "per run");
             }
         }
-        if (igTableSetColumnIndex(1) && number_field(row->name, FIELD_START, &row->start, true)) changed = true;
+        if (igTableSetColumnIndex(1) && number_field(row->name, FIELD_START, &row->start, !isfinite(pe_session_start(s, k)))) changed = true;
         if (igTableSetColumnIndex(2) && number_field(row->name, FIELD_LOWER, &row->lo, false)) changed = bounds = true;
         if (igTableSetColumnIndex(3) && number_field(row->name, FIELD_UPPER, &row->hi, false)) changed = bounds = true;
         igPopID();

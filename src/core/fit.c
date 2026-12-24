@@ -142,8 +142,14 @@ struct PeFit {
     f64 data;                     /* length of the weighted data */
     f64 sse, lambda, grow, slope; /* slope: largest cosine between residuals and a free column */
     bool have_best;
-    f64 best_sse;
+    f64 best_sse, best_bad;
     PeFitStatus best_status;
+    /* by_column only: own is the data with weights of our own, base / var of the column. */
+    PeDataset own;
+    const f64 *base;
+    f64 var[PE_MAX_EQUATIONS], best_var[PE_MAX_EQUATIONS], count[PE_MAX_EQUATIONS];
+    bool again; /* the weights have changed: go on from here */
+    bool no_scatter;
     f64 *block; /* everything below points into it */
     f64 *x, *trial, *best, *lo, *hi, *g, *scale, *delta, *seeds;
     f64 *J, *Jt, *r, *rt, *A, *b, *work;
@@ -171,6 +177,12 @@ static void spread_starts(PeFit *f, u64 seed) {
 static bool acceptable(const PeProblem *p, int n, const f64 *start, const f64 *lo, const f64 *hi, int starts,
                        PeDiags *d) {
     const int before = d->total;
+    int count[PE_MAX_EQUATIONS] = {0};
+    for (int i = 0; i < p->s->nobs; i++) count[p->s->obs_eq[i]]++;
+    for (int e = 0; e < p->m->neq && p->m->by_column; e++)
+        if (count[e] == 1 || count[e] == 2)
+            pe_diag_add(d, 0, 0, 0, "%s has %d measured value%s. weights by_column needs at least 3 in each column to judge its scatter.",
+                        pe_equation_name(p->m, e), count[e], count[e] == 1 ? "" : "s");
     if (n < 1) pe_diag_add(d, 0, 0, 0, "The model has no parameters to fit.");
     if (n > PE_MAX_PARAMS)
         pe_diag_add(d, 0, 0, 0, "This fit has %d parameters, counting one for each run. The limit is %d.", n, PE_MAX_PARAMS);
@@ -188,6 +200,81 @@ static bool acceptable(const PeProblem *p, int n, const f64 *start, const f64 *l
     return d->total == before;
 }
 
+/* ---- weights by column ---- */
+
+static void set_weights(PeFit *f) {
+    for (int i = 0; i < f->m; i++) f->own.obs_w[i] = f->base[i] / f->var[f->own.obs_eq[i]];
+    f->data = data_length(&f->p);
+}
+
+/* Begin with the variance of the measurements themselves, which has the right units. */
+static void begin_columns(PeFit *f, const PeDataset *s, f64 *w) {
+    f64 mean[PE_MAX_EQUATIONS] = {0}, size[PE_MAX_EQUATIONS] = {0};
+    f->own = *s;
+    f->base = s->obs_w;
+    f->own.obs_w = w;
+    f->p.s = &f->own;
+    memset(f->count, 0, sizeof f->count);
+    memset(f->var, 0, sizeof f->var);
+    for (int i = 0; i < f->m; i++) {
+        const int e = s->obs_eq[i];
+        f->count[e] += f->base[i];
+        mean[e] += (s->obs_y[i] - mean[e]) * f->base[i] / f->count[e];
+        size[e] = fmax(size[e], fabs(s->obs_y[i]));
+    }
+    for (int i = 0; i < f->m; i++) {
+        const int e = s->obs_eq[i];
+        f->var[e] += pow(s->obs_y[i] - mean[e], 2) * f->base[i] / f->count[e];
+    }
+    for (int e = 0; e < PE_MAX_EQUATIONS; e++)
+        if (!(f->var[e] > 0) || !isfinite(f->var[e])) f->var[e] = size[e] > 0 && isfinite(size[e] * size[e]) ? size[e] * size[e] : 1;
+    set_weights(f);
+}
+
+/* The variance of each column around the current curve. */
+static void columns_now(const PeFit *f, f64 *var) {
+    for (int e = 0; e < PE_MAX_EQUATIONS; e++) var[e] = 0;
+    for (int i = 0; i < f->m; i++) var[f->own.obs_eq[i]] += f->r[i] * f->r[i];
+    for (int e = 0; e < PE_MAX_EQUATIONS; e++) var[e] = f->count[e] > 0 ? f->var[e] * (var[e] / f->count[e]) : 0;
+}
+
+/* What the fit makes small, to compare starts: the sum of squares, or for weights by column the
+ * geometric mean of the variances, which is least where the likelihood is greatest. */
+static f64 badness(const PeFit *f) {
+    if (!f->base || !isfinite(f->sse)) return f->sse;
+    f64 var[PE_MAX_EQUATIONS], sum = 0, n = 0;
+    columns_now(f, var);
+    for (int e = 0; e < PE_MAX_EQUATIONS; e++)
+        if (f->count[e] > 0) sum += f->count[e] * log(var[e]), n += f->count[e];
+    return exp(sum / n);
+}
+
+/* The parameters have settled for these weights. Are the weights right for the parameters too? If
+ * not, takes better ones. A column that the curve goes through would get an endless weight. */
+typedef enum { STEADY, CHANGED, PERFECT } Columns;
+static Columns reweigh(PeFit *f) {
+    f64 var[PE_MAX_EQUATIONS], size[PE_MAX_EQUATIONS] = {0}, change = 0;
+    int perfect = -1, columns = 0, exact = 0;
+    columns_now(f, var);
+    for (int i = 0; i < f->m; i++) size[f->own.obs_eq[i]] += f->base[i] * pow(f->own.obs_y[i], 2);
+    for (int e = 0; e < PE_MAX_EQUATIONS; e++) {
+        if (!(f->count[e] > 0)) continue;
+        columns++;
+        if (var[e] <= 1e-20 * size[e] / f->count[e]) exact++, perfect = e;
+        change = fmax(change, fabs(var[e] / f->var[e] - 1));
+    }
+    if (exact == columns) return STEADY; /* data without any scatter */
+    if (exact) {
+        for (int i = f->m - 1; i >= 0; i--)
+            if (f->own.obs_eq[i] == perfect) f->bad_obs = i;
+        return PERFECT;
+    }
+    if (change <= 1e-8) return STEADY;
+    memcpy(f->var, var, sizeof var);
+    set_weights(f);
+    return CHANGED;
+}
+
 PeFit *pe_fit_begin(const PeProblem *p, const f64 *start, const f64 *lo, const f64 *hi, const PeFitOptions *o,
                     PeDiags *d) {
     const int n = pe_problem_nfree(p), m = p->s->nobs;
@@ -196,18 +283,18 @@ PeFit *pe_fit_begin(const PeProblem *p, const f64 *start, const f64 *lo, const f
 
     PeFit *f = calloc(1, sizeof *f);
     const size_t N = (size_t)n, M = (size_t)m;
-    const size_t need = 8 * N + (size_t)(starts - 1) * N + 2 * M * N + 2 * M + (M + N) * N + (M + N) + pe_predict_work(p);
+    const size_t need = 8 * N + (size_t)(starts - 1) * N + 2 * M * N + 2 * M + (M + N) * N + (M + N) + pe_predict_work(p) + M;
     if (f) f->block = malloc(need * sizeof *f->block);
     if (!f || !f->block) {
         free(f);
         pe_diag_add(d, 0, 0, 0, "There is not enough memory for this fit.");
         return NULL;
     }
-    f64 *at = f->block;
+    f64 *at = f->block, *weights;
     f64 **const parts[] = {&f->x, &f->trial, &f->best, &f->lo, &f->hi, &f->g, &f->scale, &f->delta, &f->seeds,
-                           &f->J, &f->Jt, &f->r, &f->rt, &f->A, &f->b, &f->work};
+                           &f->J, &f->Jt, &f->r, &f->rt, &f->A, &f->b, &f->work, &weights};
     const size_t sizes[] = {N, N, N, N, N, N, N, N, (size_t)(starts - 1) * N,
-                            M * N, M * N, M, M, (M + N) * N, M + N, pe_predict_work(p)};
+                            M * N, M * N, M, M, (M + N) * N, M + N, pe_predict_work(p), M};
     for (int i = 0; i < ARRAY_LEN(sizes); i++) {
         *parts[i] = at;
         at += sizes[i];
@@ -216,10 +303,11 @@ PeFit *pe_fit_begin(const PeProblem *p, const f64 *start, const f64 *lo, const f
     f->n = n;
     f->m = m;
     f->starts = starts;
-    f->max_iter = o && o->max_iter > 0 ? o->max_iter : DEFAULT_ITERATIONS;
+    f->max_iter = o && o->max_iter > 0 ? o->max_iter : p->m->by_column ? 5 * DEFAULT_ITERATIONS : DEFAULT_ITERATIONS;
     f->bad_obs = -1;
     f->sse = INFINITY;
-    f->data = data_length(p);
+    if (p->m->by_column) begin_columns(f, p->s, weights);
+    else f->data = data_length(p);
     for (int i = 0; i < n; i++) {
         f->x[i] = f->best[i] = start[i];
         f->lo[i] = lo ? lo[i] : -INFINITY;
@@ -252,6 +340,16 @@ static f64 evaluate(PeFit *f, const f64 *x, f64 *J, f64 *r, int *bad) {
 
 /* The current start has ended: keep it if it is the best, then move on. */
 static void end_start(PeFit *f, PeFitStatus st) {
+    if (st == PE_FIT_CONVERGED && f->base) {
+        const Columns c = reweigh(f);
+        if (c == CHANGED && f->iter < f->max_iter) {
+            f->again = true;
+            f->placed = false;
+            return;
+        }
+        if (c == CHANGED) st = PE_FIT_MAX_ITER;
+        if (c == PERFECT) f->no_scatter = true, st = PE_FIT_DOMAIN;
+    }
     if (st == PE_FIT_CONVERGED) {
         f64 norm[PE_MAX_PARAMS], s[PE_MAX_PARAMS], V[PE_MAX_PARAMS * PE_MAX_PARAMS];
         int bad;
@@ -259,12 +357,15 @@ static void end_start(PeFit *f, PeFitStatus st) {
             st = PE_FIT_RANK_DEFICIENT;
     }
     if (st != PE_FIT_DOMAIN) {
-        const bool lower = !f->have_best || f->sse < f->best_sse * (1 - 1e-9);
+        const f64 bad = badness(f);
+        const bool lower = !f->have_best || bad < f->best_bad * (1 - 1e-9);
         const bool surer = f->have_best && st == PE_FIT_CONVERGED && f->best_status != PE_FIT_CONVERGED &&
-                           f->sse <= f->best_sse * (1 + 1e-9);
+                           bad <= f->best_bad * (1 + 1e-9);
         if (lower || surer) {
             f->have_best = true;
             f->best_sse = f->sse;
+            f->best_bad = bad;
+            memcpy(f->best_var, f->var, sizeof f->var);
             f->best_status = st;
             memcpy(f->best, f->x, (size_t)f->n * sizeof *f->x);
         }
@@ -273,7 +374,7 @@ static void end_start(PeFit *f, PeFitStatus st) {
     f->placed = false;
     f->sse = INFINITY;
     if (f->start < f->starts) memcpy(f->x, f->seeds + (f->start - 1) * f->n, (size_t)f->n * sizeof *f->x);
-    else f->status = f->have_best ? f->best_status : PE_FIT_DOMAIN;
+    else f->status = f->have_best ? f->best_status : f->no_scatter ? PE_FIT_NO_SCATTER : PE_FIT_DOMAIN;
 }
 
 static bool held(const PeFit *f, int j) { /* at a bound that the fit pushes against */
@@ -298,7 +399,9 @@ static bool arrive(PeFit *f) {
 static void place(PeFit *f) {
     int bad = -1;
     f->placed = true;
-    f->iter = 0;
+    if (f->again) f->iter++, f->total_iter++;
+    else f->iter = 0;
+    f->again = false;
     f->lambda = 1e-3;
     f->grow = 2;
     memset(f->scale, 0, (size_t)f->n * sizeof *f->scale);
@@ -404,6 +507,7 @@ static void try_step(PeFit *f) {
 PeFitStatus pe_fit_step(PeFit *f, int iterations) {
     while (f->status == PE_FIT_RUNNING && iterations > 0) {
         if (!f->placed) {
+            if (f->again) iterations--;
             place(f);
         } else {
             try_step(f);
@@ -418,11 +522,16 @@ void pe_fit_cancel(PeFit *f) {
 }
 
 /* While a later start is running, the best finished one may still be better. */
-static bool current_is_best(const PeFit *f) { return !f->have_best || f->sse < f->best_sse; }
+static bool current_is_best(const PeFit *f) { return !f->have_best || badness(f) < f->best_bad; }
 
 PeFitStatus pe_fit_status(const PeFit *f) { return f->status; }
 const f64 *pe_fit_params(const PeFit *f) { return current_is_best(f) && f->start < f->starts ? f->x : f->best; }
 f64 pe_fit_sse(const PeFit *f) { return current_is_best(f) ? f->sse : f->best_sse; }
+void pe_fit_weights(const PeFit *f, f64 *out) {
+    const PeDataset *s = f->p.s;
+    const f64 *var = current_is_best(f) && f->start < f->starts ? f->var : f->best_var;
+    for (int i = 0; i < f->m; i++) out[i] = f->base ? f->base[i] / var[s->obs_eq[i]] : s->obs_w[i];
+}
 int pe_fit_iterations(const PeFit *f) { return f->total_iter; }
 int pe_fit_bad_obs(const PeFit *f) { return f->bad_obs; }
 

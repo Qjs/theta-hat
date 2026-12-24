@@ -127,6 +127,22 @@ y = a*x + b
 objective least_squares weights w
 ```
 
+### Several measured columns
+
+Least squares counts every measurement alike, whatever column it is in. When one column scatters far more than another, in its own units, it decides the fit almost alone, and the app warns you. You can then weight each column by its own scatter. This is off unless you ask for it:
+
+```model valid
+p = A*exp(-k*t)
+q = c*(1 - exp(-k*t))
+objective least_squares weights by_column
+```
+
+The fit finds the size of the errors of each column together with the parameters, so your choice of units no longer matters. The Status pane lists a residual standard deviation for each column. Compare both ways of weighting in the Compare tab.
+
+- Each measured column needs at least 3 values, and should have many more: its scatter is judged from them.
+- A column whose equation is wrong looks noisy, and then counts for less. Look at the Residuals tab for each column.
+- It cannot be combined with a column of weights.
+
 ### Choosing a distribution
 
 Least squares treats the errors as normal and equally large. Many measurements are not like that: sizes, times and concentrations cannot be negative, and large ones often scatter more. Name a distribution instead, and the fit finds the parameters that make your measurements most probable. This is called maximum likelihood.
@@ -142,14 +158,14 @@ objective gamma
 
 With lognormal and gamma every measurement and every prediction must be greater than 0. Their intervals for the measured curve and for new measurements stay above 0 too, and are longer on the upper side.
 
-These three work with one measured column so far, and only least_squares takes weights:
+These three work with one measured column so far, and only least_squares takes weights. For normal errors in several columns, use least_squares weights by_column.
 
 ```model invalid
 y = a*x + b
 objective gamma weights w
 ```
 
-To describe a plain sample, with no input column, make the equation a single parameter:
+To describe a plain sample, with no input column, make the equation a single parameter. Use the name of your column for y, and remove any other equation and objective. No start value is needed, as the fit begins at the mean:
 
 ```model valid
 y = middle
@@ -209,7 +225,7 @@ One set of data can hold several measured columns, and a model can have several 
 - Cannot determine, or cannot tell apart: other values fit just as well. The app shows no intervals.
 - Determines only weakly: there is a best value, but its interval is wide beside it, and either a change in one parameter can be made up by others or an input hardly varies. The intervals are shown. Do not rely on the value alone.
 - An input is the same in every row, hardly varies, or changes in step with another: this is usually the cause. No calculation can replace the missing variation. Add data where that input changes, or fix a parameter you know from elsewhere, such as fixed k = 0.5.
-- One measured column hardly counts: another column scatters more than 10 times as much, in its own units, and least squares counts all of them alike. Give the large column a smaller unit, for example by dividing its values and its equation by 1000, so that both scatter about equally.
+- One measured column hardly counts: another column scatters more than 10 times as much, in its own units, and least squares counts all of them alike. Use objective least_squares weights by_column, described above.
 
 A warning can also mean that the model has more parameters than the question needs. Compare it with a simpler one in the Compare tab.
 

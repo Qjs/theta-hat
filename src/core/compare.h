@@ -9,6 +9,7 @@ typedef struct {
     int id; /* 0 to PE_MOST_COMPARED - 1; stays with the fit, so its letter and colour do too */
     char equation[200]; /* the model on one line, without its objective */
     PeObjective objective;
+    bool by_column;  /* least squares with weights by column */
     int nlik;        /* parameters counted, with the scatter */
     f64 loglik, aicc, scatter;
     f64 behind;      /* AICc less the lowest one here */

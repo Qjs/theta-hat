@@ -420,7 +420,7 @@ static int compared_fits(const PeView *v) {
                 igTextColored(ui_color(UI_DIM), "current");
             }
         }
-        if (igTableSetColumnIndex(1)) igTextUnformatted(pe_report_objective(f->objective), NULL);
+        if (igTableSetColumnIndex(1)) igTextUnformatted(pe_report_objective(f), NULL);
         if (igTableSetColumnIndex(2)) {
             enum { SHOWN = 44 };
             const bool cut = strlen(f->equation) > SHOWN;

@@ -186,9 +186,16 @@ void pe_report_boot_verdict(const PeView *v, char *out, size_t cap) {
 
 /* ---- the likelihood ---------------------------------------------------------------- */
 
-const char *pe_report_objective(PeObjective o) {
+bool pe_report_column_sd(const PeView *v, int eq, char *out, size_t cap) {
+    if (!v->model->by_column || !v->stats || !isfinite(v->stats->s2) || !pe_equation_measured(v->model, eq)) return false;
+    const PeProblem p = {v->model, v->tape, v->data};
+    snprintf(out, cap, "Residual standard deviation of %s: %.4g", pe_equation_name(v->model, eq), pe_column_sd(&p, v->stats, eq));
+    return true;
+}
+
+const char *pe_report_objective(const PeCompared *f) {
     static const char *const names[] = {"Least squares", "Normal", "Lognormal", "Gamma"};
-    return names[o];
+    return f->by_column ? "Least squares by column" : names[f->objective];
 }
 
 bool pe_report_scatter_row(const PeView *v, PeReportRow *out) {
@@ -217,9 +224,9 @@ bool pe_report_likelihood(const PeView *v, char *out, size_t cap) {
 /* "A", or "A (gamma)" where the objectives differ and so tell the fits apart. */
 static void fit_name(const PeComparison *c, int i, char *out, size_t cap) {
     bool differ = false;
-    for (int k = 1; k < c->n; k++) differ = differ || c->fit[k].objective != c->fit[0].objective;
+    for (int k = 1; k < c->n; k++) differ = differ || c->fit[k].objective != c->fit[0].objective || c->fit[k].by_column != c->fit[0].by_column;
     const PeObjective o = c->fit[i].objective;
-    if (differ) snprintf(out, cap, "%c (%s)", 'A' + c->fit[i].id, o == PE_LEAST_SQUARES ? "least squares" : pe_objective_name(o));
+    if (differ) snprintf(out, cap, "%c (%s)", 'A' + c->fit[i].id, c->fit[i].by_column ? "by column" : o == PE_LEAST_SQUARES ? "least squares" : pe_objective_name(o));
     else snprintf(out, cap, "%c", 'A' + c->fit[i].id);
 }
 
@@ -263,7 +270,7 @@ static void comparison(PeText *t, const PeView *v) {
             const PeCompared *f = &k->fit[i];
             snprintf(text, sizeof text, "%c%s", 'A' + f->id, f->id == v->compared_id ? " (this fit)" : "");
             cell(&c, text);
-            cell(&c, pe_objective_name(f->objective));
+            cell(&c, f->by_column ? "least_squares by_column" : pe_objective_name(f->objective));
             const f64 numbers[] = {f->nlik, f->loglik, f->aicc, f->behind, f->share};
             static const char *const formats[] = {"%.0f", "%.3f", "%.3f", "%.2f", "%.3f"};
             for (int j = 0; j < ARRAY_LEN(numbers); j++) {
@@ -448,7 +455,10 @@ char *pe_report(const PeSession *s, bool alone, int max_points) {
     }
     if (alone) {
         pe_text_put(&t, "\n");
-        if (v.stats && isfinite(v.stats->s2) && v.model->objective == PE_LEAST_SQUARES)
+        char line[160];
+        for (int eq = 0; eq < v.model->neq; eq++)
+            if (pe_report_column_sd(&v, eq, line, sizeof line)) pe_text_put(&t, "%s\n", line);
+        if (v.stats && isfinite(v.stats->s2) && v.model->objective == PE_LEAST_SQUARES && !v.model->by_column)
             pe_text_put(&t, "Residual standard deviation%s: %.4g\n", weighted ? " for weight 1" : "", sqrt(v.stats->s2));
         if (sound) {
             pe_text_put(&t, "CI: confidence interval, for the true value.\n");

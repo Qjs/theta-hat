@@ -218,8 +218,9 @@ static void explain_columns(const PeProblem *p, const f64 *yhat, PeDiags *w) {
     }
     if (least < 0 || !(rms[most] > 10 * rms[least])) return;
     const char *big = pe_equation_name(m, most), *small = pe_equation_name(m, least);
+    const char *advice = m->weight_column < 0 ? " To weight each column by its own scatter, use objective least_squares weights by_column." : "";
     if (rms[least] > 0)
-        pe_diag_add(w, 0, 0, 0, "%.60s scatters about %.2g times as much as %.60s, so %.60s hardly counts in this fit.", big, rms[most] / rms[least], small, small);
+        pe_diag_add(w, 0, 0, 0, "%.24s scatters about %.2g times as much as %.24s, so %.24s hardly counts in this fit.%s", big, rms[most] / rms[least], small, small, advice);
 }
 
 static bool build(const PeProblem *p, const f64 *x, const f64 *lo, const f64 *hi, f64 sse, f64 level, PeDiags *columns, PeStats *out, PeDiags *w) {
@@ -229,7 +230,7 @@ static bool build(const PeProblem *p, const f64 *x, const f64 *lo, const f64 *hi
     out->nobs = m;
     out->s2 = out->cond = NAN;
     out->loglik = out->aicc = out->scatter = out->scatter_se = out->scatter_lo = out->scatter_hi = NAN;
-    out->nlik = n + 1;
+    out->nlik = n + (p->m->by_column ? p->m->noutput : 1);
     if (n < 1 || n > N) {
         pe_diag_add(w, 0, 0, 0, "There are no parameters to report on.");
         return false;
@@ -350,6 +351,15 @@ void pe_stats_doubt(const PeProblem *p, const f64 *x, f64 sse, f64 level, PeDiag
     if (build(p, x, NULL, NULL, sse, level, NULL, &s, w)) pe_stats_free(&s);
 }
 
+f64 pe_column_weight(const PeProblem *p, int eq) {
+    const PeDataset *d = p->s;
+    for (int i = 0; i < d->nobs && p->m->by_column; i++)
+        if (d->obs_eq[i] == eq) return d->obs_w[i];
+    return 1;
+}
+
+f64 pe_column_sd(const PeProblem *p, const PeStats *s, int eq) { return sqrt(s->s2 / pe_column_weight(p, eq)); }
+
 /* ---- curves ----------------------------------------------------------------- */
 
 bool pe_band(const PeProblem *p, const f64 *free_values, const PeStats *s, f64 level, const PeBandRequest *r, f64 *x,
@@ -373,6 +383,7 @@ bool pe_band(const PeProblem *p, const f64 *free_values, const PeStats *s, f64 l
     const bool measured = m->sym[m->eq_sym[r->eq]].is_output;
     const f64 t = bands ? pe_t_quantile(0.5 + level / 2, s->df) : NAN;
     const f64 *row = out + r->eq * (1 + m->nparam);
+    const f64 s2 = bands ? s->s2 / pe_column_weight(p, r->eq) : 0;
     if (sens) memset(sens, 0, (size_t)r->n * (size_t)n * sizeof *sens);
 
     for (int i = 0; i < r->n; i++) {
@@ -390,13 +401,13 @@ bool pe_band(const PeProblem *p, const f64 *free_values, const PeStats *s, f64 l
         if (!isfinite(var)) var = NAN;
         for (int side = 0; side < 2; side++) {
             const f64 far = side ? t : -t, at_y = row[0];
-            f64 curve = at_y + far * sqrt(var), one = at_y + far * sqrt(var + (bands ? s->s2 : 0));
+            f64 curve = at_y + far * sqrt(var), one = at_y + far * sqrt(var + s2);
             if (measured && pe_objective_relative(m->objective)) { /* on the scale of log(y), so both stay above 0 */
                 const f64 v = at_y > 0 ? var / (at_y * at_y) : NAN;
                 curve = at_y * exp(far * sqrt(v));
-                one = at_y * exp(far * sqrt(v + (bands ? s->s2 : 0)));
+                one = at_y * exp(far * sqrt(v + s2));
                 if (m->objective == PE_GAMMA && bands && isfinite(v)) /* a wider gamma, with a tail for few data */
-                    one = pe_lik_quantile(PE_GAMMA, 0.5 * erfc(-far / sqrt(2)), at_y, 1 / (v + s->s2));
+                    one = pe_lik_quantile(PE_GAMMA, 0.5 * erfc(-far / sqrt(2)), at_y, 1 / (v + s2));
             }
             if (ci) ci[2 * i + side] = curve;
             if (pi) pi[2 * i + side] = measured && bands ? one : NAN;

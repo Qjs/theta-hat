@@ -38,7 +38,9 @@ bool pe_report_scatter_row(const PeView *v, PeReportRow *out);
 bool pe_report_likelihood(const PeView *v, char *out, size_t cap);
 /* In words: which of the compared fits the data favour, and how clearly. */
 void pe_report_compare_verdict(const PeView *v, char *out, size_t cap);
-const char *pe_report_objective(PeObjective o); /* "Least squares", "Gamma" */
+const char *pe_report_objective(const PeCompared *f); /* "Least squares", "Gamma" */
+/* "Residual standard deviation of y: 0.12" for measured equation eq when weights go by column. False otherwise. */
+bool pe_report_column_sd(const PeView *v, int eq, char *out, size_t cap);
 
 /* The result as text to read. Intervals appear only when the fit supports them; otherwise the text
  * says why not. At most max_points measurements are listed with their predictions, and the text

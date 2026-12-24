@@ -33,7 +33,8 @@ typedef struct {
     PeStatementKind kind;
     int name;        /* -1 for the objective */
     int node;        /* -1 when there is no expression */
-    int weight_name; /* objective only, -1 when unweighted */
+    int weight_name; /* objective only, -1 when there is no column of weights */
+    bool by_column;  /* objective only: weight each measured column by its own scatter */
     PeObjective objective;
     int line, col, len;
 } PeStatement;

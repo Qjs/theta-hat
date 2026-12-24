@@ -19,7 +19,7 @@ static const struct {
 enum { NFUNCTIONS = ARRAY_LEN(FUNCTIONS) };
 
 static const char PI[] = "pi";
-static const char *const WORDS[] = {"fixed", "per_run", "objective", "weights", "least_squares", "init", "loglik", "run", PI};
+static const char *const WORDS[] = {"fixed", "per_run", "objective", "weights", "by_column", "least_squares", "init", "loglik", "run", PI};
 
 int pe_function_count(void) { return NFUNCTIONS; }
 const char *pe_function_name(int i) { return FUNCTIONS[i].name; }
@@ -200,6 +200,11 @@ static int parse_call(Parser *P, const Token *name) {
     int f = 0;
     while (f < NFUNCTIONS && !is_word(name, FUNCTIONS[f].name)) f++;
     if (f == NFUNCTIONS) {
+        if (is_word(name, "normal") || is_word(name, "lognormal") || is_word(name, "gamma")) {
+            FAIL(P, name->col, name->len, "%.*s is an objective, not a function. To fit it to one column, write y = middle, and objective %.*s on the next line.",
+                 name->len, name->s, name->len, name->s);
+            return -1;
+        }
         FAIL(P, name->col, name->len, "unknown function %.*s. For a product, write %.*s*(...).", MIN(name->len, 60),
              name->s, MIN(name->len, 60), name->s);
         return -1;
@@ -346,7 +351,7 @@ static void expect_equals(Parser *P) {
 }
 
 static PeStatement statement(const Parser *P, PeStatementKind kind, const Token *at) {
-    return (PeStatement){kind, -1, -1, -1, PE_LEAST_SQUARES, P->line_no, at->col, at->len};
+    return (PeStatement){kind, -1, -1, -1, false, PE_LEAST_SQUARES, P->line_no, at->col, at->len};
 }
 
 static bool is_derivative(const Parser *P) {
@@ -386,7 +391,8 @@ static void parse_objective(Parser *P) {
             return;
         }
         next(P);
-        s.weight_name = use_name(P);
+        s.by_column = is_word(&P->t, "by_column");
+        if (!s.by_column) s.weight_name = use_name(P);
         if (!P->failed) next(P);
     }
     expect_end(P);

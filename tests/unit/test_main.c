@@ -20,6 +20,7 @@ int main(void) {
     suite_stats();
     suite_bootstrap();
     suite_job();
+    suite_columns();
     suite_likelihood();
     suite_session();
     suite_examples();

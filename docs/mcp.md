@@ -107,7 +107,7 @@ The text rounds each estimate to match its standard error. `fit_model` also list
 - 8 MB for each file, 32 files, 64 MB for each message, and the [limits of the app](../README.md#limits).
 - Two calls run at once and 16 wait. More are refused with a message.
 - Each call has 512 MB of memory for its calculation and stops after the `--timeout`.
-- With weights, no limits are given for a new measurement, because its weight is not known.
+- With a column of weights, no limits are given for a new measurement, because its weight is not known.
 - The [statistical limits](../README.md#limits) of the app apply here too.
 
 ## If something fails

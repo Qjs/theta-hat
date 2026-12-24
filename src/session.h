@@ -36,6 +36,9 @@ typedef struct {
 } PeParamRow;
 int pe_session_nparam(const PeSession *s);
 PeParamRow *pe_session_param(PeSession *s, int i); /* call pe_session_params_changed after editing */
+/* Where a fit starts parameter i: its start value, or without one the mean of the column when the
+ * parameter is all of a measured equation. NaN when a start value is needed. */
+f64 pe_session_start(const PeSession *s, int i);
 void pe_session_params_changed(PeSession *s, bool bounds_changed);
 
 bool pe_session_can_fit(const PeSession *s, const char **why_not);

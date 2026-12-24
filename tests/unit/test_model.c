@@ -83,6 +83,8 @@ static void test_model_errors(void) {
     refuse("y = a*x\nfixed a = 1/0", cols, 3, 2, "a", "finite");
     refuse("y = a*x\nobjective least_squares weights w", cols, 3, 2, "w", "column");
     refuse("y = a*x\nobjective least_squares\nobjective least_squares", cols, 3, 3, "objective", "line 2");
+    refuse("y = a*x\nobjective least_squares\nobjective normal", cols, 3, 3, "Keep only one", "line 2");
+    refuse("objective normal", cols, 3, 0, "To fit a distribution to one column", "y = middle");
     refuse("fixed a = 1", cols, 3, 0, "equation", "y =");
 }
 

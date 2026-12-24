@@ -224,7 +224,7 @@ static void draw(PeBoot *b, int refit) {
         if (!b->times[row]) continue;
         set->obs_row[at] = row;
         set->obs_eq[at] = data->obs_eq[o];
-        set->obs_w[at] = data->obs_w[o] * b->times[row];
+        set->obs_w[at] = (b->p.m->by_column ? 1 : data->obs_w[o]) * b->times[row]; /* by column, each refit finds its own */
         const f64 root = sqrt(data->obs_w[o]);
         if (b->r.method == PE_BOOT_RESIDUAL) set->obs_y[at] = b->yhat[o] + b->pool[pick(&random, b->npool)] / root;
         else if (same_rows) set->obs_y[at] = pe_lik_draw(b->p.m->objective, b->yhat[o], b->scatter / root, &random);
@@ -411,7 +411,7 @@ const PeBootResult *pe_boot_result(const PeBoot *b) { return &b->r; }
 
 size_t pe_boot_limits_work(const PeBoot *b) { return 2 * (size_t)b->r.refits + pe_predict_work(&b->p); }
 
-/* A new error for weight 1, wide times as large as the fit found, added to m or multiplying it. Drawn
+/* A new error for weight 1, or with that of its column, wide times as large as the fit found, added to m or multiplying it. Drawn
  * residuals are blurred a little, keeping their variance: a few of them alone would never show an
  * error larger than any yet seen. */
 static f64 new_measurement(const PeBoot *b, f64 m, f64 wide, u64 random) {
@@ -451,7 +451,7 @@ bool pe_boot_limits(const PeBoot *b, int eq, int run, const f64 *in, f64 level, 
         /* As for the parameters, allow for few data: here by widening both parts to what gives
          * Student's t for a straight line with normal errors. */
         const f64 z = pe_lik_quantile(PE_NORMAL, 0.5 + level / 2, 0, 1);
-        const f64 wide = widen(b) * pe_t_quantile(0.5 + level / 2, b->df) / z, error = pe_t_quantile(0.5 + level / 2, b->error_df) / z;
+        const f64 wide = widen(b) * pe_t_quantile(0.5 + level / 2, b->df) / z, error = pe_t_quantile(0.5 + level / 2, b->error_df) / z / sqrt(pe_column_weight(&b->p, eq));
         for (int k = 0; k < n; k++) {
             if (relative && !(curve[k] > 0)) {
                 one[k] = 0; /* no such distribution: it ranks below every measurement */

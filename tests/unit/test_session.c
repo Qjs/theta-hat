@@ -118,6 +118,28 @@ static void test_session_blocks_until_ready(void) {
     pe_session_free(s);
 }
 
+/* A plain sample needs no start value: the mean of the column is the obvious one. */
+static void test_session_starts_a_plain_sample(void) {
+    static const char *const models[] = {"y = m\nobjective normal", "y = m", "y = m\nobjective gamma"};
+    for (int i = 0; i < ARRAY_LEN(models); i++) {
+        PeSession *s = pe_session_new();
+        load(s, "x,y\n1,2\n2,5\n3,\n4,11\n");
+        pe_session_set_text(s, models[i]);
+        const char *why = NULL;
+        TEST_ASSERT_TRUE_MESSAGE(pe_session_can_fit(s, &why), why);
+        run(s);
+        const PeView v = view(s);
+        TEST_ASSERT_EQUAL_INT_MESSAGE(PE_FIT_CONVERGED, v.fit_status, v.note);
+        TEST_ASSERT_DOUBLE_WITHIN(1e-6, 6, v.params[0]);
+        TEST_ASSERT_TRUE(isnan(row(s, "m")->start)); /* not kept: y = m may be the beginning of y = m*x */
+        TEST_ASSERT_EQUAL_DOUBLE(6, pe_session_start(s, 0));
+        pe_session_set_text(s, "y = m*x");
+        TEST_ASSERT_TRUE(isnan(pe_session_start(s, 0)));
+        TEST_ASSERT_FALSE(pe_session_can_fit(s, &why));
+        pe_session_free(s);
+    }
+}
+
 static void test_session_fits_and_reports(void) {
     PeSession *s = line_session();
     run(s);
@@ -800,6 +822,7 @@ static void test_session_template(void) {
 void suite_session(void) {
     RUN_TEST(test_session_remembers_params_by_name);
     RUN_TEST(test_session_blocks_until_ready);
+    RUN_TEST(test_session_starts_a_plain_sample);
     RUN_TEST(test_session_fits_and_reports);
     RUN_TEST(test_report_rounds_to_the_standard_error);
     RUN_TEST(test_report_of_a_line);

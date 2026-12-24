@@ -120,10 +120,10 @@ void pe_spread_draw(const PeView *v, int eq) {
         const PeCompared *f = &v->compared->fit[i];
         bool objectives = false, equations = false; /* name what tells the fits apart */
         for (int k = 1; k < v->compared->n; k++) {
-            objectives = objectives || v->compared->fit[k].objective != v->compared->fit[0].objective;
+            objectives = objectives || strcmp(pe_report_objective(&v->compared->fit[k]), pe_report_objective(&v->compared->fit[0]));
             equations = equations || strcmp(v->compared->fit[k].equation, v->compared->fit[0].equation) != 0;
         }
-        const char *const objective = objectives || !equations ? pe_report_objective(f->objective) : "";
+        const char *const objective = objectives || !equations ? pe_report_objective(f) : "";
         const bool both = objectives && equations;
         snprintf(text, sizeof text, "%c  %s%s%.28s%s", 'A' + f->id, objective, both ? ", " : "", equations ? f->equation : "",
                  equations && strlen(f->equation) > 28 ? "..." : "");

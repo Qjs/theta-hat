@@ -155,6 +155,23 @@ static void invalidate(PeSession *s) {
     }
 }
 
+/* The mean is not kept in the row, because y = a may be the beginning of y = a*x. */
+f64 pe_session_start(const PeSession *s, int slot) {
+    const PeParamRow *r = &s->rows[slot];
+    if (isfinite(r->start)) return r->start;
+    for (int e = 0; e < s->model.neq && s->bound; e++) {
+        const PeSymbol *y = &s->model.sym[s->model.eq_sym[e]];
+        const PeNode *node = &s->prog.nodes[y->node];
+        if (!y->is_output || node->op != PE_NAME || s->model.by_name[node->name] != s->model.param_sym[slot]) continue;
+        f64 mean = 0;
+        int n = 0;
+        for (int i = 0; i < s->data.nobs; i++)
+            if (s->data.obs_eq[i] == e) mean += (s->data.obs_y[i] - mean) / ++n;
+        if (n && isfinite(mean)) return CLAMP(mean, r->lo, r->hi);
+    }
+    return r->start;
+}
+
 static void check_ready(PeSession *s) {
     s->why[0] = 0;
     if (!s->compiled) {
@@ -172,7 +189,7 @@ static void check_ready(PeSession *s) {
         return;
     }
     for (int i = 0; i < s->nrow; i++)
-        if (!isfinite(s->rows[i].start)) {
+        if (!isfinite(pe_session_start(s, i))) {
             snprintf(s->why, sizeof s->why, "Set a start value for %s.", s->rows[i].name);
             return;
         }
@@ -396,13 +413,15 @@ bool pe_session_fit(PeSession *s, const PeFitOptions *o) {
         return false;
     }
     for (int i = 0; i < n; i++) {
-        const PeParamRow *r = &s->rows[pe_problem_slot(&p, i, NULL)];
-        v[i] = r->start;
+        const int slot = pe_problem_slot(&p, i, NULL);
+        const PeParamRow *r = &s->rows[slot];
+        v[i] = pe_session_start(s, slot);
         v[n + i] = r->lo;
         v[2 * n + i] = r->hi;
     }
     PeDiags d;
     pe_diag_clear(&d);
+    for (int i = 0; i < s->data.nobs && s->model.by_column; i++) s->data.obs_w[i] = 1; /* an earlier fit left its own */
     s->fit = pe_fit_begin(&p, v, v + n, v + 2 * n, o, &d);
     if (!s->fit) snprintf(s->note, sizeof s->note, "%s", d.items[0].msg);
     if (s->fit && !crosscheck(s, v)) {
@@ -436,6 +455,10 @@ static void take_result(PeSession *s) {
             snprintf(s->note, sizeof s->note,
                      "With these start values, %s or its slope has no finite value at %s. Change the start values, then fit again.",
                      name, where);
+    } else if (s->status == PE_FIT_NO_SCATTER) {
+        snprintf(s->note, sizeof s->note,
+                 "The curve passes through every value of %s, so its scatter cannot be estimated. Use least_squares without weights by_column.",
+                 pe_equation_name(&s->model, s->data.obs_eq[bad]));
     } else {
         s->version++;
         s->params = malloc((size_t)n * 3 * sizeof *s->params);
@@ -450,9 +473,10 @@ static void take_result(PeSession *s) {
             }
         }
     }
+    if (s->model.by_column && s->params) pe_fit_weights(s->fit, s->data.obs_w);
     pe_fit_free(s->fit);
     s->fit = NULL;
-    if (s->status == PE_FIT_DOMAIN) return;
+    if (s->status == PE_FIT_DOMAIN || s->status == PE_FIT_NO_SCATTER) return;
     if (!s->params) {
         snprintf(s->note, sizeof s->note, "There is not enough memory to keep the result.");
         return;

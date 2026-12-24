@@ -42,7 +42,8 @@ static void fit_line(PeSession *s, const PeView *v) {
             return;
         }
         char line[120];
-        snprintf(line, sizeof line, "Fitting: step %d, sum of squares %.6g", v->iterations, v->sse);
+        if (v->model->by_column) snprintf(line, sizeof line, "Fitting: step %d", v->iterations);
+        else snprintf(line, sizeof line, "Fitting: step %d, sum of squares %.6g", v->iterations, v->sse);
         ui_same_line();
         ui_text(UI_DIM, line);
         return;
@@ -75,6 +76,13 @@ static void outcome(const PeView *v) {
         ui_text(UI_DIM, line);
     }
     if (likely) return;
+    if (v->model->by_column) {
+        snprintf(line, sizeof line, "%d measurements, each column weighted by its own scatter.", v->data->nobs);
+        ui_text(UI_DIM, line);
+        for (int eq = 0; eq < v->model->neq; eq++)
+            if (pe_report_column_sd(v, eq, line, sizeof line)) ui_text(UI_DIM, line);
+        return;
+    }
     int n = snprintf(line, sizeof line, "Sum of squares %.6g over %d measurements.", v->sse, v->data->nobs);
     if (v->stats && v->stats->df > 0)
         snprintf(line + n, sizeof line - (size_t)n, " Residual standard deviation %.4g, %g degrees of freedom.",

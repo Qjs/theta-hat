@@ -14,6 +14,7 @@ void suite_nist(void);
 void suite_stats(void);
 void suite_bootstrap(void);
 void suite_job(void);
+void suite_columns(void);
 void suite_likelihood(void);
 void suite_session(void);
 void suite_examples(void);

@@ -53,6 +53,7 @@ static void test_lang_errors_have_positions(void) {
     error("y = a*(x + b", 1, 7, "unclosed");
     error("y = a + * x", 1, 9, "expected a value");
     error("a = 1\ny = foo(x)", 2, 5, "unknown function foo");
+    error("y = normal(m, s)", 1, 5, "normal is an objective, not a function");
     error("y = exp(a, b)", 1, 5, "exp takes 1 argument");
     error("y = max(a)", 1, 5, "max takes 2 arguments");
     error("d(C)/dt = -k*C", 1, 1, "not supported yet");

@@ -53,7 +53,9 @@ Done: normal, lognormal and gamma objectives in `src/core/likelihood`, solved as
 
 Data with too little variation (owner, 2026-12-23): a fit names parameters that are only weakly determined (interval wider than half the value on either side, and a variance inflation factor above 10 or an input that varies by less than 1%), inputs that are constant, nearly constant, in step with another or constant within runs, and a measured column whose scatter is less than a tenth of another's. A fit that never settles gets the same explanation.
 
-Still to do: several measured columns, each with its own scatter; weights with these objectives; Poisson and custom objectives; likelihood intervals; comparisons through MCP.
+`objective least_squares weights by_column` (owner, 2026-12-23: an option, off by default) weights each measured column by its own scatter: greatest likelihood for normal errors, found inside `src/core/fit` by updating the variances whenever the parameters have settled. Bootstraps, workers, bands and AICc follow it.
+
+Still to do: several measured columns with lognormal or gamma errors; weights with these objectives; Poisson and custom objectives; likelihood intervals; comparisons through MCP.
 
 Not planned (owner, 2026-12-23): fitting censored values such as `<0.5`. What to do with them is the user's decision before a fit. The app refuses such a cell and names its row; it never drops or replaces one by itself.
 

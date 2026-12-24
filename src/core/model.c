@@ -65,8 +65,9 @@ static void define_names(Builder *b) {
         const int len = s->len;
         if (s->kind == PE_ST_OBJECTIVE) {
             if (objective_line)
-                pe_diag_add(b->errors, s->line, s->col, len, "The objective is already set on line %d.", objective_line);
+                pe_diag_add(b->errors, s->line, s->col, len, "The objective is already set on line %d. Keep only one of the two lines.", objective_line);
             else objective_line = s->line, m->objective = s->objective;
+            m->by_column = s->by_column;
             if (s->weight_name >= 0) {
                 m->weight_column = find_column(b, p->names[s->weight_name]);
                 if (m->weight_column < 0 && b->ncols)
@@ -105,7 +106,7 @@ static void define_names(Builder *b) {
                 pe_diag_add(b->errors, s->line, s->col, len, "%s is not used in any equation.", name);
         }
     }
-    if (!m->neq) pe_diag_add(b->errors, 0, 0, 0, "Write at least one equation, for example y = a*x + b.");
+    if (!m->neq) pe_diag_add(b->errors, 0, 0, 0, "Write at least one equation, for example y = a*x + b. To fit a distribution to one column y, write y = middle.");
     if (m->neq > PE_MAX_EQUATIONS)
         pe_diag_add(b->errors, 0, 0, 0, "There are too many equations (%d at most).", PE_MAX_EQUATIONS);
 }

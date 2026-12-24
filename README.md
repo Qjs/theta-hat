@@ -50,7 +50,7 @@ Help in the app, also in [help/data-format.md](help/data-format.md) and [help/mo
 
 - Exact derivatives of your equations, worked out by SymEngine and shown as formulas in the Derivatives tab.
 - The fitted equation as a formula above its plot, with the fitted values in it.
-- Weighted or unweighted least squares by Levenberg–Marquardt with bounds, several equations at once, and parameters shared between runs or separate for each.
+- Least squares by Levenberg–Marquardt with bounds, several equations at once, and parameters shared between runs or separate for each. Weights are optional: from a column of the data, or each measured column by its own scatter.
 - Maximum likelihood with a normal, lognormal or gamma distribution of the errors.
 - Several fits of the same data side by side: AICc, a sentence on which one the data favour, and a histogram with the fitted distributions.
 - Standard errors and 80 to 99% intervals for parameters. Pointwise confidence bands for curves and sub-equations, and prediction bands for measurements.
@@ -65,7 +65,8 @@ Help in the app, also in [help/data-format.md](help/data-format.md) and [help/mo
 - Bands, prediction intervals and the intervals shown after a fit are linearized. They assume the model is right and that errors are independent and follow the objective: normal and of equal variance after weighting, or the distribution you chose. For strongly curved models or few data they are approximate; the bootstrap checks them.
 - Bootstrap bands were checked in simulations with 10 points per data set. 95% bands for the curve held it in 94 to 97% of cases, and bands for a new measurement in 93 to 97%. The predictions in saved results keep the limits of the fit.
 - A fit finds a minimum near its start values, which need not be the best one. Try other starts if the curve looks wrong.
-- The normal, lognormal and gamma objectives take one measured column and no weights. The gamma has a constant shape. In simulations with a gamma of shape 1.5, a very strong scatter, 95% intervals for a scale parameter held the truth in 93% of cases.
+- The normal, lognormal and gamma objectives take one measured column and no weights. For normal errors in several columns there is `least_squares weights by_column`. The gamma has a constant shape. In simulations with a gamma of shape 1.5, a very strong scatter, 95% intervals for a scale parameter held the truth in 93% of cases.
+- With weights by column and 15 rows, 95% intervals held the truth in 94 to 95% of simulated cases. With fewer rows they are likely to be somewhat too short.
 - AICc compares only the fits you made, for the same measurements.
 - No parameter bounds are applied to the intervals, and none are shown for an estimate that sits on a bound.
 - Built for a desktop-size window. Needs a browser with WebGL 2 and WebAssembly exceptions; tested in Chromium and Firefox on Linux.

@@ -6,9 +6,9 @@
 #include <string.h>
 
 /* The block: counts, then the lists they count, each value as it is in memory. */
-enum { MAGIC = 0x7e7a0001 }; /* the last digits count versions */
+enum { MAGIC = 0x7e7a0002 }; /* the last digits count versions */
 typedef struct {
-    int magic, objective, method;
+    int magic, objective, by_column, method;
     int ninput, nparam, neq;
     int nconst, nins, nout;
     int nrow, nobs, nrun, nfree;
@@ -63,6 +63,7 @@ u8 *pe_job_write(const PeProblem *p, const f64 *x, const f64 *lo, const f64 *hi,
     memset(&h, 0, sizeof h); /* the gaps too */
     h.magic = MAGIC;
     h.objective = (int)p->m->objective;
+    h.by_column = p->m->by_column;
     h.method = (int)o->method;
     h.ninput = p->m->ninput;
     h.nparam = p->m->nparam;
@@ -138,6 +139,7 @@ static bool all_finite(const f64 *v, int n) {
 static void read_model(In *in, const Head *h, PeModel *m) {
     m->objective = (PeObjective)h->objective;
     m->weight_column = -1;
+    m->by_column = h->by_column;
     m->ninput = h->ninput;
     m->nparam = h->nparam;
     m->neq = h->neq;
@@ -203,7 +205,7 @@ static void read_data(In *in, const Head *h, PeDataset *d) {
 }
 
 static bool counts_ok(const Head *h) {
-    return h->magic == MAGIC && h->objective >= PE_LEAST_SQUARES && h->objective <= PE_GAMMA && h->method >= PE_BOOT_RESIDUAL &&
+    return h->magic == MAGIC && h->objective >= PE_LEAST_SQUARES && h->objective <= PE_GAMMA && (h->by_column == 0 || (h->by_column == 1 && h->objective == PE_LEAST_SQUARES)) && h->method >= PE_BOOT_RESIDUAL &&
            h->method <= PE_BOOT_FITTED && h->ninput >= 0 && h->ninput <= PE_MAX_INPUTS && h->nparam > 0 && h->nparam <= PE_MAX_PARAMS &&
            h->neq > 0 && h->neq <= PE_MAX_EQUATIONS && h->nout == h->neq * (1 + h->nparam) && h->nrow > 0 && h->nrow <= PE_MAX_ROWS &&
            h->nobs > 0 && h->nobs <= h->nrow * h->neq && h->nrun > 0 && h->nrun <= h->nrow && h->nfree > 0 && h->nfree <= PE_MAX_PARAMS &&

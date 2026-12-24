@@ -14,7 +14,7 @@ typedef struct {
     f64 cond; /* of the scaled Jacobian; infinite when rank < nfree */
     /* By free parameter; NULL when intervals_ok is false. cov and corr are nfree x nfree. */
     f64 *se, *lo, *hi, *cov, *corr;
-    /* Log-likelihood at the estimates, and AICc from it, counting the scatter as a parameter. NaN when
+    /* Log-likelihood at the estimates, and AICc from it, counting the scatter as a parameter, or that of each column. NaN when
      * the curve goes through every measurement or there are too few of them. */
     f64 loglik, aicc;
     int nlik; /* parameters counted */
@@ -29,6 +29,10 @@ typedef struct {
  * when nothing could be computed. */
 bool pe_stats_build(const PeProblem *p, const f64 *free, const f64 *lo, const f64 *hi, f64 sse, f64 level, PeStats *out, PeDiags *warnings);
 void pe_stats_free(PeStats *s);
+/* The weight of a measurement of equation eq when weights go by column, otherwise 1. */
+f64 pe_column_weight(const PeProblem *p, int eq);
+/* The residual standard deviation of a measured column in its own units; with a column of weights, for weight 1. */
+f64 pe_column_sd(const PeProblem *p, const PeStats *s, int eq);
 /* The same warnings about parameters and inputs, for the values an unsettled fit stopped at. */
 void pe_stats_doubt(const PeProblem *p, const f64 *free, f64 sse, f64 level, PeDiags *warnings);
 
@@ -42,7 +46,7 @@ typedef struct {
 } PeBandRequest;
 
 /* x and y have n entries. ci and pi get the lower and upper limit for each at the given level, so 2n
- * entries: ci for the curve itself, pi for one new measurement of weight 1 in this run, only where the equation is measured. sens is
+ * entries: ci for the curve itself, pi for one new measurement of this equation in this run, of weight 1 if the data have weights, only where the equation is measured. sens is
  * n x nfree and holds parameter * dy/dparameter. Any output may be NULL. Values that do not exist
  * are NaN. s may be NULL when ci and pi are. Returns false for a bad request or no memory. */
 bool pe_band(const PeProblem *p, const f64 *free, const PeStats *s, f64 level, const PeBandRequest *r, f64 *x,

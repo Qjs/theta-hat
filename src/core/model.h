@@ -29,7 +29,8 @@ typedef struct {
     PeSymbol *sym;
     int nsym, ninput, nparam, neq, noutput;
     PeObjective objective;
-    int weight_column;                 /* -1 when unweighted */
+    int weight_column;                 /* -1 when there is none */
+    bool by_column;                    /* the fit weights each measured column by its own scatter */
     int *by_name;                      /* symbol for each program name, -1 when it has none */
     int input_sym[PE_MAX_INPUTS];
     int param_sym[PE_MAX_PARAMS];
