@@ -87,7 +87,7 @@ x,y
 - Words such as NaN or n/a are not numbers. Leave the cell blank instead.
 - A number too small to store, below about 1e-323, is refused rather than read as 0.
 - Text right after a closing quote, as in "1"2, is refused.
-- Values such as <10, meaning below a limit, are not supported yet.
+- Values such as <10, meaning below a limit, are refused, not dropped. Decide what to do with them before you fit. A blank cell leaves the value out, which can shift the estimates if all of those left out are low or all are high.
 - Weights must be greater than 0.
 
 ## Decimal commas

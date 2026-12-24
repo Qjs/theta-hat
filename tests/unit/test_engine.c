@@ -260,6 +260,33 @@ static void test_engine_unsound_fits_have_no_intervals(void) {
     pe_engine_free(e);
 }
 
+static void test_engine_summary_admits_weak_data(void) {
+    char csv[600] = "s,v\n";
+    for (int i = 0; i < 10; i++) /* only far above K, where the curve is flat */
+        sprintf(csv + strlen(csv), "%d,%.6f\n", 200 + 20 * i, 10 * (200 + 20 * i) / (205. + 20 * i) + 0.03 * sin(i * 12.9898 + 1));
+    PeEngine *e = setup("v = V*s/(K + s)", csv);
+    start(e, "V", 5);
+    start(e, "K", 2);
+    TEST_ASSERT_TRUE(fit(e));
+    const char *j = pe_engine_fit_json(e);
+    has(j, "\"status\":\"converged\"");
+    has(j, "steps. Warning: This data determines K only weakly");
+    has(j, "standard_error");
+    pe_engine_free(e);
+
+    /* A warning about something else must not hide why there are no intervals. */
+    strcpy(csv, "t,p,q\n");
+    for (int i = 0; i < 10; i++) sprintf(csv + strlen(csv), "%d,%.6f,%.6f\n", i, 2. * i + 0.03 * sin(i * 12.9898), 500. * i + 90 * sin(i * 7.7));
+    e = setup("p = a*t + b\nq = c*t", csv);
+    start(e, "a", 1), start(e, "c", 1);
+    TEST_ASSERT_TRUE(pe_engine_param(e, "b", 1, 1, 5));
+    TEST_ASSERT_TRUE(fit(e));
+    j = pe_engine_fit_json(e);
+    has(j, "p hardly counts");
+    first(j, "warnings", "b is at its lower bound");
+    pe_engine_free(e);
+}
+
 static void test_engine_fit_options(void) {
     PeEngine *e = line();
     TEST_ASSERT_FALSE(pe_engine_fit(e, 95, 1, 1));
@@ -599,6 +626,7 @@ void suite_engine(void) {
     RUN_TEST(test_engine_notes_become_warnings);
     RUN_TEST(test_engine_equals_the_app);
     RUN_TEST(test_engine_unsound_fits_have_no_intervals);
+    RUN_TEST(test_engine_summary_admits_weak_data);
     RUN_TEST(test_engine_fit_options);
     RUN_TEST(test_engine_predicts_the_textbook_line);
     RUN_TEST(test_engine_predicts_each_run);

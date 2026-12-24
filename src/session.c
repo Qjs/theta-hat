@@ -476,6 +476,7 @@ static void take_result(PeSession *s) {
                  "start values.",
                  steps);
     if (s->status == PE_FIT_CONVERGED || s->status == PE_FIT_RANK_DEFICIENT) build_stats(s);
+    else pe_stats_doubt(&p, s->params, s->sse, s->level, &s->warnings);
     if (s->has_stats)
         s->compared_id = pe_compare_add(&s->compared, pe_session_text(s), &p, s->params, &s->stats, s->compared_note, sizeof s->compared_note);
     compare_saved(s);

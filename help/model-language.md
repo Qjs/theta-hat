@@ -202,7 +202,16 @@ A 95% confidence interval comes from a procedure that covers the true value in a
 
 These intervals assume that the model is right, that errors are independent, and that they follow the objective: normal and equally large after weighting, unless you chose another distribution. For strongly curved models or few data they are approximate.
 
-If the data cannot determine a parameter, the app says so and shows no intervals.
+## When the data are not enough
+
+One set of data can hold several measured columns, and a model can have several equations that share parameters. All of them are fitted at once. But a fit can only find what the data show, so the Status pane and the saved results tell you when they show too little:
+
+- Cannot determine, or cannot tell apart: other values fit just as well. The app shows no intervals.
+- Determines only weakly: there is a best value, but its interval is wide beside it, and either a change in one parameter can be made up by others or an input hardly varies. The intervals are shown. Do not rely on the value alone.
+- An input is the same in every row, hardly varies, or changes in step with another: this is usually the cause. No calculation can replace the missing variation. Add data where that input changes, or fix a parameter you know from elsewhere, such as fixed k = 0.5.
+- One measured column hardly counts: another column scatters more than 10 times as much, in its own units, and least squares counts all of them alike. Give the large column a smaller unit, for example by dividing its values and its equation by 1000, so that both scatter about equally.
+
+A warning can also mean that the model has more parameters than the question needs. Compare it with a simpler one in the Compare tab.
 
 ## Checking the intervals with a bootstrap
 

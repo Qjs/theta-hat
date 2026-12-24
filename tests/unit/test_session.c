@@ -713,6 +713,24 @@ static void test_session_crosscheck_blocks(void) {
     pe_session_free(s);
 }
 
+static void test_session_unsettled_fit_names_the_weak_data(void) {
+    char csv[1000] = "t,T,y\n";
+    for (int i = 0; i < 12; i++)
+        sprintf(csv + strlen(csv), "%d,%g,%.6f\n", i, 60 + i % 2 * 0.1, 8 - i / (2 * pow(10, -(i % 2) * 0.01)) + 0.03 * sin(i * 12.9898 + 1));
+    PeSession *s = pe_session_new();
+    load(s, csv);
+    pe_session_set_text(s, "y = b - t/D\nD = R*10^((60 - T)/z)");
+    start(s, "b", 7), start(s, "R", 3), start(s, "z", 8);
+    pe_session_params_changed(s, false);
+    TEST_ASSERT_TRUE(pe_session_fit(s, &(PeFitOptions){.max_iter = 3}));
+    while (view(s).fit_status == PE_FIT_RUNNING) pe_session_tick(s, 100);
+    const PeView v = view(s);
+    TEST_ASSERT_EQUAL_INT(PE_FIT_MAX_ITER, v.fit_status);
+    TEST_ASSERT_NULL(v.stats);
+    report_has(s, 10, "T only runs from 60 to 60.1");
+    pe_session_free(s);
+}
+
 /* A start where nothing changes the predictions says nothing about the data. */
 static void test_session_flat_start_does_not_blame_the_data(void) {
     PeSession *s = pe_session_new();
@@ -802,6 +820,7 @@ void suite_session(void) {
     RUN_TEST(test_session_unfinished_fit_has_no_intervals);
     RUN_TEST(test_session_crosscheck_blocks);
     RUN_TEST(test_session_template);
+    RUN_TEST(test_session_unsettled_fit_names_the_weak_data);
     RUN_TEST(test_session_flat_start_does_not_blame_the_data);
     RUN_TEST(test_session_overflow_inside_a_finite_model);
 }

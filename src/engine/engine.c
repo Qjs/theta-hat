@@ -266,7 +266,7 @@ static const char *status_name(const PeEngine *e, const PeView *v) {
 static const char *reason(const PeView *v) {
     if (!v->params || sound(v)) return NULL;
     if (v->fit_status != PE_FIT_CONVERGED && v->fit_status != PE_FIT_RANK_DEFICIENT) return v->note;
-    if (v->warnings->n) return NULL;
+    if (v->warnings->n && !(v->stats && v->stats->rank == v->stats->nfree)) return NULL;
     return v->stats && v->stats->why_not[0] ? v->stats->why_not : "Intervals could not be worked out.";
 }
 
@@ -472,7 +472,7 @@ static void summarize(const PeView *v, const char *status, char *text, size_t ca
     else if (!strcmp(status, "not_determined")) snprintf(text, cap, "Not determined: %s No intervals are given.", why);
     else if (!strcmp(status, "not_converged")) snprintf(text, cap, "Not converged: %s No intervals are given.", why);
     else if (!sound(v)) snprintf(text, cap, "Converged, but without intervals: %s", why);
-    else snprintf(text, cap, "%s", v->note);
+    else snprintf(text, cap, "%s%s%s", v->note, *why ? " Warning: " : "", why);
 }
 
 /* Without a result only the status and the reason. The report lists at most max_points measurements. */

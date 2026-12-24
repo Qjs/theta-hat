@@ -24,10 +24,13 @@ typedef struct {
 } PeStats;
 
 /* free: fitted parameters; lo and hi: their bounds, or NULL; level: such as 0.95. Warnings name
- * parameters the data cannot determine or barely tell apart. Returns false, with a message, only
+ * parameters the data cannot determine, or only weakly, with the input at fault where one stands out,
+ * and a measured column that least squares nearly ignores. Returns false, with a message, only
  * when nothing could be computed. */
 bool pe_stats_build(const PeProblem *p, const f64 *free, const f64 *lo, const f64 *hi, f64 sse, f64 level, PeStats *out, PeDiags *warnings);
 void pe_stats_free(PeStats *s);
+/* The same warnings about parameters and inputs, for the values an unsettled fit stopped at. */
+void pe_stats_doubt(const PeProblem *p, const f64 *free, f64 sse, f64 level, PeDiags *warnings);
 
 /* A curve of equation eq over one input, for one run. held gives every input's value; the entry
  * for the moving input is ignored. */

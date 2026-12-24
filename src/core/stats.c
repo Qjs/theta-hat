@@ -112,7 +112,117 @@ static void explain_rank(const PeProblem *p, int n, int rank, const f64 *norm, c
     }
 }
 
-bool pe_stats_build(const PeProblem *p, const f64 *x, const f64 *lo, const f64 *hi, f64 sse, f64 level, PeStats *out, PeDiags *w) {
+/* An input that changes by less than 1% of its size. */
+static bool narrow(f64 lo, f64 hi) { return lo < hi && hi - lo < 0.01 * fmax(fabs(lo), fabs(hi)); }
+
+/* What the inputs look like, as far as it explains why parameters are poorly determined. */
+static void explain_inputs(const PeProblem *p, PeDiags *w) {
+    const PeModel *m = p->m;
+    const PeDataset *d = p->s;
+    const bool per_run = pe_problem_nfree(p) > m->nparam;
+    bool fixed[PE_MAX_INPUTS], steady[PE_MAX_INPUTS];
+    f64 mean[PE_MAX_INPUTS], spread[PE_MAX_INPUTS];
+    for (int k = 0; k < m->ninput; k++) {
+        const char *name = pe_input_name(m, k);
+        f64 lo = INFINITY, hi = -INFINITY, first[2] = {NAN, NAN};
+        steady[k] = true;
+        mean[k] = 0;
+        for (int i = 0; i < d->nobs; i++) {
+            const f64 v = d->in[d->obs_row[i] * m->ninput + k];
+            lo = fmin(lo, v), hi = fmax(hi, v);
+            mean[k] += (v - mean[k]) / (i + 1);
+        }
+        for (int r = 0; r < d->nrun; r++) {
+            first[0] = NAN;
+            for (int i = 0; i < d->nobs; i++) {
+                if (d->row_run[d->obs_row[i]] != r) continue;
+                first[1] = d->in[d->obs_row[i] * m->ninput + k];
+                if (isnan(first[0])) first[0] = first[1];
+                steady[k] = steady[k] && first[0] == first[1];
+            }
+        }
+        spread[k] = 0;
+        for (int i = 0; i < d->nobs; i++) spread[k] = hypot(spread[k], d->in[d->obs_row[i] * m->ninput + k] - mean[k]);
+        fixed[k] = lo == hi;
+        if (fixed[k])
+            pe_diag_add(w, 0, 0, 0, "%s is %.6g in every row, so this data cannot show its effect. Add data at other values of %s.", name, lo, name);
+        else if (narrow(lo, hi))
+            pe_diag_add(w, 0, 0, 0, "%s only runs from %.6g to %.6g, so its effect is hard to see. Add data over a wider range of %s.", name, lo, hi, name);
+        else if (per_run && steady[k])
+            pe_diag_add(w, 0, 0, 0, "%s does not change within a run, so its effect can hide in the parameters with one value per run.", name);
+    }
+    for (int a = 0; a < m->ninput; a++)
+        for (int b = a + 1; b < m->ninput; b++) {
+            if (fixed[a] || fixed[b]) continue;
+            f64 r = 0;
+            for (int i = 0; i < d->nobs; i++) {
+                const f64 *in = d->in + d->obs_row[i] * m->ninput;
+                r += (in[a] - mean[a]) / spread[a] * ((in[b] - mean[b]) / spread[b]);
+            }
+            if (fabs(r) > 0.999)
+                pe_diag_add(w, 0, 0, 0, "%s and %s change in step, so their effects are hard to tell apart. Add data where only one of them changes.",
+                            pe_input_name(m, a), pe_input_name(m, b));
+        }
+}
+
+static bool any_narrow(const PeProblem *p) {
+    for (int k = 0; k < p->m->ninput; k++) {
+        f64 lo = INFINITY, hi = -INFINITY;
+        for (int i = 0; i < p->s->nobs; i++) {
+            const f64 v = p->s->in[p->s->obs_row[i] * p->m->ninput + k];
+            lo = fmin(lo, v), hi = fmax(hi, v);
+        }
+        if (narrow(lo, hi)) return true;
+    }
+    return false;
+}
+
+/* Names parameters whose interval is wide beside their size and for which the data are to blame.
+ * grown: how many times larger each standard error is than if the others were known. Its square is
+ * the variance inflation factor, and above 10 is the usual sign of trouble. An estimate near 0 is
+ * wide beside its size as well, without any fault of the data, so width alone is not enough. */
+static bool explain_weak(const PeProblem *p, int n, const f64 *x, const f64 *grown, const f64 *half, PeDiags *w) {
+    bool weak[N] = {false}, traded = false;
+    const bool flat = any_narrow(p);
+    int count = 0;
+    for (int j = 0; j < n; j++) {
+        const bool trades = grown[j] * grown[j] > 10;
+        weak[j] = half[j] > 0.5 * fabs(x[j]) && (trades || flat);
+        count += weak[j];
+        traded = traded || (weak[j] && trades);
+    }
+    if (!count) return false;
+    char names[90];
+    join_names(p, weak, n, names, sizeof names);
+    pe_diag_add(w, 0, 0, 0, "This data determines %s only weakly%s. Add data over a wider range, or fix a value you know.", names,
+                !traded ? "" : count == 1 ? ": other parameters can make up for a change in it" : ": a change in one can be made up by the others");
+    return true;
+}
+
+/* Least squares counts every column alike, so one that scatters far more than another decides the fit. */
+static void explain_columns(const PeProblem *p, const f64 *yhat, PeDiags *w) {
+    const PeModel *m = p->m;
+    const PeDataset *d = p->s;
+    if (pe_objective_relative(m->objective)) return;
+    int least = -1, most = -1;
+    f64 rms[PE_MAX_EQUATIONS];
+    for (int e = 0; e < m->neq; e++) {
+        int n = 0;
+        rms[e] = 0;
+        for (int i = 0; i < d->nobs; i++)
+            if (d->obs_eq[i] == e) rms[e] = hypot(rms[e], (d->obs_y[i] - yhat[i]) * sqrt(d->obs_w[i])), n++;
+        if (n < 3) continue;
+        rms[e] /= sqrt(n);
+        if (least < 0 || rms[e] < rms[least]) least = e;
+        if (most < 0 || rms[e] > rms[most]) most = e;
+    }
+    if (least < 0 || !(rms[most] > 10 * rms[least])) return;
+    const char *big = pe_equation_name(m, most), *small = pe_equation_name(m, least);
+    if (rms[least] > 0)
+        pe_diag_add(w, 0, 0, 0, "%.60s scatters about %.2g times as much as %.60s, so %.60s hardly counts in this fit.", big, rms[most] / rms[least], small, small);
+}
+
+static bool build(const PeProblem *p, const f64 *x, const f64 *lo, const f64 *hi, f64 sse, f64 level, PeDiags *columns, PeStats *out, PeDiags *w) {
     memset(out, 0, sizeof *out);
     const int n = pe_problem_nfree(p), m = p->s->nobs;
     out->nfree = n;
@@ -135,6 +245,7 @@ bool pe_stats_build(const PeProblem *p, const f64 *x, const f64 *lo, const f64 *
     if (ok) out->rank = pe_scaled_svd(p, x, yhat, jac, norm, s, V);
     f64 size = 0; /* of the data, on the scale of the residuals */
     for (int i = 0; i < m; i++) size = hypot(size, pe_objective_relative(p->m->objective) ? 1 : p->s->obs_y[i] * sqrt(p->s->obs_w[i]));
+    if (ok && columns && sqrt(sse) > 1e-10 * size) explain_columns(p, yhat, columns);
     free(jac);
     if (!ok) {
         pe_diag_add(w, 0, 0, 0, "The model has no finite value at these estimates.");
@@ -151,6 +262,7 @@ bool pe_stats_build(const PeProblem *p, const f64 *x, const f64 *lo, const f64 *
 
     if (out->rank < n) {
         explain_rank(p, n, out->rank, norm, V, out, w);
+        explain_inputs(p, w);
         return true;
     }
     if (!(out->df > 0)) {
@@ -187,12 +299,14 @@ bool pe_stats_build(const PeProblem *p, const f64 *x, const f64 *lo, const f64 *
         }
     f64 root[N];
     for (int i = 0; i < n; i++) root[i] = sqrt(out->corr[i * n + i]);
+    f64 half[N];
     const f64 t = pe_t_quantile(0.5 + level / 2, out->df);
     int a = 0, b = 0;
     f64 most = -1;
     for (int i = 0; i < n; i++) {
         out->se[i] = sqrt(out->s2) * root[i] / norm[i];
-        out->lo[i] = x[i] - t * out->se[i];
+        half[i] = t * out->se[i];
+        out->lo[i] = x[i] - half[i];
         out->hi[i] = x[i] + t * out->se[i];
         for (int j = 0; j < n; j++) {
             f64 *c = &out->corr[i * n + j];
@@ -218,8 +332,22 @@ bool pe_stats_build(const PeProblem *p, const f64 *x, const f64 *lo, const f64 *
         pair[a] = pair[b] = true;
         join_names(p, pair, n, names, sizeof names);
         pe_diag_add(w, 0, 0, 0, "This data can barely tell %s apart, so treat their values and intervals with care.", names);
-    }
+        explain_inputs(p, w);
+    } else if (explain_weak(p, n, x, root, half, w)) explain_inputs(p, w);
     return true;
+}
+
+bool pe_stats_build(const PeProblem *p, const f64 *x, const f64 *lo, const f64 *hi, f64 sse, f64 level, PeStats *out, PeDiags *w) {
+    PeDiags columns; /* comes last: what the data cannot determine matters more */
+    pe_diag_clear(&columns);
+    const bool ok = build(p, x, lo, hi, sse, level, &columns, out, w);
+    if (ok && columns.n) pe_diag_add(w, 0, 0, 0, "%s", columns.items[0].msg);
+    return ok;
+}
+
+void pe_stats_doubt(const PeProblem *p, const f64 *x, f64 sse, f64 level, PeDiags *w) {
+    PeStats s;
+    if (build(p, x, NULL, NULL, sse, level, NULL, &s, w)) pe_stats_free(&s);
 }
 
 /* ---- curves ----------------------------------------------------------------- */

@@ -63,7 +63,7 @@ static void test_bind_refusals(void) {
     refuse("x,y\n,2\n", "y = a*x", "column x is blank", "blanks");
     refuse("run,x,y\n,1,2\n", "y = a*x", "column run is blank", "run");
     refuse("x,y,w\n1,2,0\n", "y = a*x\nobjective least_squares weights w", "must be greater than 0", "numbers");
-    refuse("x,y\n1,<2\n", "y = a*x", "values beyond a limit are not supported yet", "numbers");
+    refuse("x,y\n1,<2\n", "y = a*x", "a fit needs a measured value, not a limit", "numbers");
     refuse("x,y\n1,\n", "y = a*x", "no measured values", "blanks");
     refuse("x,y\n1,2\n", "z = a*x", "No column matches an equation. Columns: x, y. Equations: z.", "header-row");
 }

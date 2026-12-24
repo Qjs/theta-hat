@@ -97,6 +97,7 @@ The text rounds each estimate to match its standard error. `fit_model` also list
 
 ## Check what your agent tells you
 
+- **A converged fit can still be weak.** If the summary goes on with "Warning:", the data determine a parameter only weakly, or one measured column drowns out another. The agent should pass that on with the numbers.
 - **The result begins by saying whether it can be relied on.** This is the first line of the text, and `status` and `summary` in the structured part. After "Not converged" or "Not determined" the answer has values but no standard errors or intervals. An agent should pass that on. If it reports such values as findings, it is wrong.
 - **Prefer files to pasted tables.** An agent that retypes a long table can change digits. Compare "Data read" with your file: rows, and the smallest and largest number of each column.
 - **Treat files from others with care.** Column and run names from a file reach the agent as text, and someone could write instructions there. The server shows them on one line with control and invisible characters written out, but it cannot tell what they mean.

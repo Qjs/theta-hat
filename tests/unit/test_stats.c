@@ -175,6 +175,90 @@ static void test_stats_warns_when_nearly_unidentifiable(void) {
     pe_stats_free(&q);
 }
 
+/* Repeatable errors with standard deviation of about 0.025. */
+static f64 error_at(int i) { return 0.03 * sin(i * 12.9898 + 1) + 0.02 * cos(i * 78.233); }
+
+/* Fits from starts of 1 and collects the warnings in one text. */
+static char said[4000];
+static void warned(const char *model, const char *csv) {
+    Case c;
+    PeFitStatus st;
+    PeStats q;
+    PeDiags d;
+    pe_diag_clear(&d);
+    case_open(&c, model, csv);
+    f64 ones[64];
+    for (int i = 0; i < 64; i++) ones[i] = 1;
+    PeFit *f = pe_fit_begin(&c.p, ones, NULL, NULL, NULL, &d);
+    TEST_ASSERT_NOT_NULL(f);
+    st = pe_fit_step(f, 1000000);
+    TEST_ASSERT_TRUE_MESSAGE(st == PE_FIT_CONVERGED || st == PE_FIT_RANK_DEFICIENT, model);
+    TEST_ASSERT_TRUE(pe_stats_build(&c.p, pe_fit_params(f), NULL, NULL, pe_fit_sse(f), 0.95, &q, &d));
+    said[0] = 0;
+    for (int i = 0; i < d.n; i++) {
+        strcat(said, d.items[i].msg);
+        strcat(said, "\n");
+    }
+    pe_stats_free(&q);
+    pe_fit_free(f);
+    case_close(&c);
+}
+#define SAYS(text) TEST_ASSERT_NOT_NULL_MESSAGE(strstr(said, text), said)
+
+static void test_stats_name_the_weakly_determined(void) {
+    char csv[2000] = "x,y\n";
+    for (int i = 0; i < 10; i++) /* a decay that is followed for a fifth of its time constant */
+        sprintf(csv + strlen(csv), "%g,%.6f\n", 0.05 * i, 4 * exp(-0.5 * 0.05 * i) + 1 + error_at(i));
+    warned("y = A*exp(-k*x) + B", csv);
+    SAYS("determines A, k and B only weakly");
+
+    strcpy(csv, "s,v\n"); /* only far above K, where the curve is flat */
+    for (int i = 0; i < 10; i++) sprintf(csv + strlen(csv), "%d,%.6f\n", 200 + 20 * i, 10 * (200 + 20 * i) / (205. + 20 * i) + error_at(i));
+    warned("v = V*s/(K + s)", csv);
+    SAYS("determines K only weakly");
+}
+
+static void test_stats_name_the_input_at_fault(void) {
+    const char *model = "y = b - t*(c + g*(T - 60))";
+    char still[1000] = "t,T,y\n", narrow[1000] = "t,T,y\n", together[1000] = "u,v,y\n", by_run[1000] = "run,t,T,y\n";
+    for (int i = 0; i < 12; i++) {
+        sprintf(still + strlen(still), "%d,58,%.6f\n", i, 8 - i / 3.2 + error_at(i));
+        sprintf(narrow + strlen(narrow), "%d,%g,%.6f\n", i, 60 + i % 2 * 0.1, 8 - i / 2. + error_at(i));
+        sprintf(together + strlen(together), "%d,%d,%.6f\n", i, 2 * i + 1, 3. * i + error_at(i));
+        sprintf(by_run + strlen(by_run), "r%d,%d,%d,%.6f\n", i % 3, i / 3, 50 + i % 3, 2. * (i / 3) + i % 3 + error_at(i));
+    }
+    warned(model, still);
+    SAYS("T is 58 in every row");
+    warned(model, narrow);
+    SAYS("determines g only weakly");
+    SAYS("T only runs from 60 to 60.1");
+    warned("y = p*u + q*v + r", together);
+    SAYS("u and v change in step");
+    warned("y = a + b*t + c*T\nper_run a", by_run);
+    SAYS("T does not change within a run");
+}
+
+static void test_stats_do_not_cry_wolf(void) {
+    char csv[2000] = "x,u,y\n";
+    for (int i = 0; i < 12; i++) /* the true intercept is 0, and u never changes: neither does harm */
+        sprintf(csv + strlen(csv), "%d,7,%.6f\n", i, 2. * i + error_at(i));
+    warned("y = a*x*u + b", csv);
+    TEST_ASSERT_EQUAL_STRING("", said);
+}
+
+static void test_stats_warn_when_a_column_drowns(void) {
+    char far[2000] = "t,p,q\n", near[2000] = "t,p,q\n";
+    for (int i = 0; i < 12; i++) {
+        sprintf(far + strlen(far), "%d,%.6f,%.6f\n", i, 5 * exp(-0.3 * i) + error_at(i), 900 + 300 * i + 3000 * error_at(i + 40));
+        sprintf(near + strlen(near), "%d,%.6f,%.6f\n", i, 5 * exp(-0.3 * i) + error_at(i), 9 + 3 * i + 2 * error_at(i + 40));
+    }
+    warned("p = A*exp(-k*t)\nq = c + g*t", far);
+    SAYS("q scatters about");
+    SAYS("p hardly counts");
+    warned("p = A*exp(-k*t)\nq = c + g*t", near);
+    TEST_ASSERT_EQUAL_STRING("", said);
+}
+
 static void test_stats_sensitivities(void) {
     Case c;
     case_open(&c, "y = A*exp(-k*x*g)\ng = 1 + m*u\nper_run A", "run,x,u,y\nr1,0,1,2\nr1,1,1,1\nr2,0,2,3\nr2,2,2,1\nr2,3,2,1\n");
@@ -217,5 +301,9 @@ void suite_stats(void) {
     RUN_TEST(test_stats_name_the_unidentifiable);
     RUN_TEST(test_stats_no_interval_cases);
     RUN_TEST(test_stats_warns_when_nearly_unidentifiable);
+    RUN_TEST(test_stats_name_the_weakly_determined);
+    RUN_TEST(test_stats_name_the_input_at_fault);
+    RUN_TEST(test_stats_do_not_cry_wolf);
+    RUN_TEST(test_stats_warn_when_a_column_drowns);
     RUN_TEST(test_stats_sensitivities);
 }

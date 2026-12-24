@@ -118,7 +118,7 @@ An ODE model:
 - `normal`, `lognormal`, `gamma` and `poisson` likelihoods. The first three are least squares on transformed residuals, so one solver serves all; the size of the scatter follows from the minimum. They are words only after `objective`, since `gamma` is a common parameter name.
 - Fits of the same measurements are kept side by side and ranked by AICc, which counts the scatter as a parameter. Least squares counts as normal. A change to the data empties the comparison.
 - `loglik = <expression>`: the user's log-likelihood for one row, written with `obs`, `pred`, inputs and parameters. It is the user's job to supply a valid likelihood; the tool says so.
-- **Censored values.** `<1.0` or `>1.0` in a measured column means below or above that limit. This needs `normal` or `lognormal`, which use the probability of falling beyond the limit. Least squares refuses the data and suggests `normal`.
+- **Censored values.** Dropped from the plan on 2026-12-23: the user decides about them before a fit, and the app refuses such cells. The original idea: `<1.0` or `>1.0` in a measured column means below or above that limit. This needs `normal` or `lognormal`, which use the probability of falling beyond the limit. Least squares refuses the data and suggests `normal`.
 
 ## 5. Data
 
@@ -263,7 +263,7 @@ Each stage ships something usable and gets its own implementation plan.
 1. **Algebraic models in the browser.** Build system, app shell, editor, algebraic models, multi-column data, least squares, identifiability, sensitivities, linearized intervals. *Done when* all four stage 1 examples and a model typed from scratch fit end to end in a browser with no model-specific code, chosen NIST problems pass, and redundant parameters are diagnosed.
 1b. **MCP server.** The tools in section 8a for algebraic models. Later stages extend the same tools. *Done when* an MCP client can check, fit, predict and plot a typed model from a CSV file.
 2. **Bootstrap.** Workers, all resampling methods that apply to least squares, prediction bands, project files. *Done when* coverage tests pass, results match for one and several workers, and the UI stays responsive.
-3. **Likelihood.** Built-in and custom objectives, censored values, parametric bootstrap. *Done when* fitting censored data by `normal` recovers known parameters more accurately in simulation than dropping them.
+3. **Likelihood.** Built-in and custom objectives, parametric bootstrap. Censored values were dropped, and with them the original *done when*; see the backlog.
 4. **ODE models.** CVODES, several states, time-varying inputs, joint fits. *Done when* the ODE examples match their closed forms, and runs with constant and time-varying inputs fit together.
 
 Until a stage arrives, its syntax gives a clear "not supported yet" error. ODEs come last, but the predictor interface, run structure and data tables are designed for them in stage 1.

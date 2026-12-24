@@ -153,7 +153,7 @@ bool pe_bind(const PeModel *m, const PeTable *t, PeDataset *s, PeDiags *d) {
                 continue;
             }
             if (c->kind == PE_CELL_BELOW || c->kind == PE_CELL_ABOVE) {
-                cell_error(d, t, r, y->column, "numbers", ": values beyond a limit are not supported yet. Leave the cell blank to skip it.");
+                cell_error(d, t, r, y->column, "numbers", ": a fit needs a measured value, not a limit. Leave the cell blank to skip it.");
                 continue;
             }
             f64 v;

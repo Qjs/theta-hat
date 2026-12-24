@@ -51,9 +51,13 @@ Later, if wanted: threads for the desktop app and the MCP server, recovery after
 
 Done: normal, lognormal and gamma objectives in `src/core/likelihood`, solved as least squares on residuals chosen so that both have the same optimum; intervals and bands for each; draws from the fitted distribution in the bootstrap; fits of the same data ranked by AICc in `src/core/compare`, with a histogram in the Compare tab; the `time-to-failure` example; coverage and selection simulations (`ctest -L slow`).
 
-Still to do: several measured columns, each with its own scatter; weights with these objectives; Poisson and custom objectives; censored values; likelihood intervals; comparisons through MCP.
+Data with too little variation (owner, 2026-12-23): a fit names parameters that are only weakly determined (interval wider than half the value on either side, and a variance inflation factor above 10 or an input that varies by less than 1%), inputs that are constant, nearly constant, in step with another or constant within runs, and a measured column whose scatter is less than a tenth of another's. A fit that never settles gets the same explanation.
 
-*Done when* fitting censored data by `normal` recovers known parameters more accurately in simulation than dropping them.
+Still to do: several measured columns, each with its own scatter; weights with these objectives; Poisson and custom objectives; likelihood intervals; comparisons through MCP.
+
+Not planned (owner, 2026-12-23): fitting censored values such as `<0.5`. What to do with them is the user's decision before a fit. The app refuses such a cell and names its row; it never drops or replaces one by itself.
+
+*Done when* to be agreed; the earlier criterion was about censored values.
 
 ## Stage 4 · Differential equations · after stage 3
 
