@@ -1,6 +1,6 @@
 # Third-party software
 
-Versions are pinned: submodules by commit, downloads by checksum or toolchain version. When you publish a build, include the licence text of everything marked "in the app". The MCP server contains the same components except SDL and the KaTeX fonts, and the build puts their texts in `build-web/mcp/licences`, which also serves for the web app once SDL's is added.
+Versions are pinned: submodules by commit, downloads by checksum or toolchain version. When you publish a build, include the licence text of everything marked "in the app". `tools/make_site.sh` does this for the web app. The MCP server contains the same components except SDL and the KaTeX fonts, and the build puts their texts in `build-web/mcp/licences`.
 
 | Component | Version | Licence | Used for | In the app |
 |---|---|---|---|---|

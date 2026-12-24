@@ -19,6 +19,6 @@ test('the example in the guide gives what it says', async () => {
 });
 
 test('the folder has the licence of everything in it', () => {
-  for (const name of ['SymEngine', 'Boost', 'cimgui', 'Dear-ImGui', 'cimplot', 'ImPlot', 'fonts-OFL', 'Emscripten', 'musl', 'libcxx-and-Apache-2.0'])
+  for (const name of ['Theta-hat', 'SymEngine', 'Boost', 'cimgui', 'Dear-ImGui', 'cimplot', 'ImPlot', 'fonts-OFL', 'Emscripten', 'musl', 'libcxx-and-Apache-2.0'])
     assert.ok(existsSync(path.join(MCP, 'licences', `${name}.txt`)), name);
 });

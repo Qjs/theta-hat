@@ -1,3 +1,4 @@
+# Tests every push. On main, publishes the tested web build at https://qjs.github.io/theta-hat/
 name: Check
 on: [push, pull_request]
 permissions:
@@ -68,3 +69,24 @@ jobs:
       - run: emcmake cmake -S . -B build-web -DCMAKE_BUILD_TYPE=Release -DPE_WARNINGS_AS_ERRORS=ON
       - run: cmake --build build-web -j4
       - run: ctest --test-dir build-web --output-on-failure -j4
+      - run: tools/make_site.sh build-web site
+      - if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  publish:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: [check, native, web]
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

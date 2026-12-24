@@ -1,62 +1,102 @@
-# <img src="assets/logo/theta-hat.svg" width="36" alt=""> Theta-hat · QED Laboratory
+# <img src="assets/logo/theta-hat.svg" width="36" alt=""> Theta-hat
 
-In statistics, θ̂ ("theta hat") is an estimated parameter.
+**Fit your own equations to your own data, in the browser, and see how far you can trust the answer.**
 
-Fit your own equations to your own data, in the browser. Type a model, load a CSV file, and get estimates with confidence and prediction intervals, residuals and sensitivities. Everything runs on your computer: there is no hosted server, no account and no telemetry.
+### [Open the app](https://qjs.github.io/theta-hat/)
 
-    rate = Vmax*substrate/(Km_app + substrate)
-    Km_app = Km*(1 + inhibitor/Ki)
+Type a model the way you would write it on paper, load a CSV file, and press Fit. You get each parameter with its standard error and confidence interval, the fitted curve with its bands, and a plain warning when your data cannot support an answer.
 
-AI agents can use the same engine through a [local MCP server](docs/mcp.md): they send a model and data, and get text, numbers or a graph back.
+![Theta-hat after fitting bacterial survival at five temperatures: the model at the left, fitted lines with their bands, and a table of estimates](docs/images/fit.jpg)
 
-Names that match a data column are inputs or measurements. Every other name is a parameter to fit. Nothing in the program is specific to one field; the four bundled examples are only examples.
+- **Nothing to install and no account.** It runs in your browser tab.
+- **Your data stay on your computer.** The app sends nothing anywhere and has no analytics.
+- **Any algebraic model.** Nothing in it is specific to one field. It was made by an engineer for work such as reaction rates, microbial inactivation and time to failure.
 
-## Build
+In statistics, θ̂ ("theta hat") is the estimate of a parameter.
 
-You need CMake 3.25 or newer, a C17 and C++17 compiler, Node 22 or newer for the web tests, and an internet connection for the first build, which downloads two Boost header libraries with fixed checksums.
+## Your first fit
 
-    git submodule update --init --recursive
+1. [Open the app](https://qjs.github.io/theta-hat/) and pick **Examples → Heat inactivation at several temperatures**. This loads a model, data and start values.
+2. Press **Fit**, or Ctrl+Enter.
+3. Read the **Results** tab at the bottom right:
 
-**Web app.** Install [Emscripten](https://emscripten.org) 5.0.0 and activate it, then:
+   ```text
+   Parameter   Estimate ± SE    95% CI (lower, upper)
+   D_ref       1.998 ± 0.031    (1.933, 2.062)
+   z            7.02 ± 0.12     (6.78, 7.27)
+   ```
 
-    emcmake cmake -S . -B build-web -DCMAKE_BUILD_TYPE=Release
-    cmake --build build-web -j4
-    ctest --test-dir build-web --output-on-failure
-    python3 -m http.server 8123 --bind 127.0.0.1 --directory build-web
+   The data were made with D_ref = 2 and z = 7, so both intervals hold the true value.
+4. Open the **Bootstrap** tab and press **Bootstrap**. The app draws 2,000 new data sets from yours, fits each one, and tells you whether the intervals hold up.
 
-Open http://127.0.0.1:8123/theta-hat.html. To publish the app, copy `theta-hat.html`, `.js` and `.wasm`, and `theta-hat-worker.js` and `.wasm`, to one folder on any static host, together with the licence texts named in [docs/third-party.md](docs/third-party.md). They are about 1 MB compressed. The host needs no special headers.
+## Use your own data
 
-**MCP server.** The web build also makes `build-web/mcp`, a complete folder that needs only Node 22.13 or newer. [docs/mcp.md](docs/mcp.md) shows how to connect it to an agent. For its test with the official MCP client, run `npm ci --ignore-scripts --prefix tests/mcp/official` and configure again.
+**1. Prepare a CSV file.** The first row holds the column names, then one row per observation:
 
-**Desktop app and tests.** Install SDL3 and OpenGL development files, then:
+```csv
+substrate,inhibitor,rate
+0.5,0,1.527
+1,0,2.765
+0.5,1,1.163
+```
 
-    cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-    cmake --build build -j4
-    ctest --test-dir build --output-on-failure
-    ./build/theta-hat
+Open it with **Open data**, drop it on the page, or paste cells from a spreadsheet. A preview shows how it will be read before anything changes. If a cell or line is wrong, the app says which.
 
-Add `-DPE_APP=OFF` to build only the tests, which need no SDL3. `ctest -L slow` runs the interval coverage simulations and `ctest -LE slow` leaves them out. SymEngine takes a few minutes to compile the first time.
+**2. Write the model.** Use the names of your columns:
 
-## Use
+```text
+rate = Vmax*substrate/(Km_app + substrate)
+Km_app = Km*(1 + inhibitor/Ki)
+```
 
-1. Type a model, or pick one from the Examples menu.
-2. Open, drop or paste a CSV file. A preview shows how it will be read before anything changes.
-3. Give each parameter a start value, and bounds if you have them.
-4. Press Fit.
+You declare nothing. `rate`, `substrate` and `inhibitor` are columns, so they are data. `Km_app` has its own equation, so it is worked out along the way. Everything else (`Vmax`, `Km`, `Ki`) is a parameter to fit.
 
-Help in the app, also in [help/data-format.md](help/data-format.md) and [help/model-language.md](help/model-language.md), defines the file format and model language with examples of what works and what is refused. The tests run every one of those examples.
+**3. Give start values.** In **Starts and bounds**, type a rough guess for each parameter, and limits if you know them. The right order of magnitude is usually enough.
 
-## What it does
+**4. Press Fit**, then look at the **Residuals** tab. Points scattered evenly around zero are a good sign. A pattern means that the equation is missing something.
 
-- Exact derivatives of your equations, worked out by SymEngine and shown as formulas in the Derivatives tab.
-- The fitted equation as a formula above its plot, with the fitted values in it.
-- Least squares by Levenberg–Marquardt with bounds, several equations at once, and parameters shared between runs or separate for each. Weights are optional: from a column of the data, or each measured column by its own scatter.
-- Maximum likelihood with a normal, lognormal or gamma distribution of the errors.
-- Several fits of the same data side by side: AICc, a sentence on which one the data favour, and a histogram with the fitted distributions.
-- Standard errors and 80 to 99% intervals for parameters. Pointwise confidence bands for curves and sub-equations, and prediction bands for measurements.
-- A bootstrap by residuals, the fitted distribution, rows or whole runs: histograms of the refitted parameters, bias, standard errors and intervals beside those of the fit, and a sentence on whether they agree. It also gives confidence and prediction bands.
-- Project files (`.theta`): the model, data and settings as text, to continue or share. After opening, a new fit is compared with the saved estimates.
-- A plain statement when the data cannot determine a parameter, or only weakly, naming the parameters and, where one stands out, the input that does not vary enough. No intervals when it cannot be determined.
+**5. Keep the work.** **File → Save project** writes one `.theta` file with the model, data and settings. **Save results** writes a text report. The app keeps nothing after you close the tab, so save first.
+
+### More things a model can say
+
+| Write | To |
+|---|---|
+| `fixed R = 8.314` | Use a known constant |
+| `per_run start` | Fit a separate value for each group in a `run` column, and share the other parameters |
+| `objective least_squares` | Fit by least squares. This is the default, so you may leave it out |
+| `objective least_squares weights w` | Weight each row by a column `w` (1 divided by its variance) |
+| `objective least_squares weights by_column` | Weight each measured column by its own scatter, when you measured several things |
+| `objective normal`, `lognormal` or `gamma` | Fit by maximum likelihood with that distribution of the errors |
+
+To fit a distribution to one column, with no equation behind it, make the model a single parameter:
+
+```text
+rate = middle
+objective normal
+```
+
+The full guides are [Model language](help/model-language.md) and [Data format](help/data-format.md), also under **Help** in the app.
+
+## What the tabs show
+
+| Tab | Shows |
+|---|---|
+| Fit | Data, fitted curve, confidence and prediction bands, and the equation with its fitted values |
+| Equations | The same for sub-equations such as `Km_app` |
+| Residuals | What the model leaves unexplained |
+| Sensitivity | How much each parameter moves the curve, and where |
+| Compare | Several fits of the same data ranked by AICc, with a sentence on which one the data favour |
+| Bootstrap | Histograms of the refitted parameters, with bias, standard errors and intervals beside those of the fit |
+| Derivatives | The exact derivative of each equation by each parameter, as a formula |
+
+![The Bootstrap tab: a histogram of refitted values for each parameter, and a table that compares the intervals of the fit with those of the bootstrap](docs/images/bootstrap.jpg)
+
+## How to read the numbers
+
+- **± is one standard error**, not the interval. The 95% interval is about twice as wide on each side, and more with few data.
+- **The confidence interval (CI)** is for the true value of a parameter or of the curve. **The prediction interval (PI)** is for one new measurement, so it is wider.
+- **"Not converged" or "cannot determine"** means that the values cannot be relied on. The app then shows no intervals.
+- **"Determines only weakly"** means that there is a best value, but the data barely pin it down. The app names the parameters and, where it can, the input that does not vary enough.
 
 ## Limits
 
@@ -73,6 +113,65 @@ Help in the app, also in [help/data-format.md](help/data-format.md) and [help/mo
 
 Not supported yet: comparisons through MCP, custom likelihoods, counts (Poisson), differential equations. See [docs/BACKLOG.md](docs/BACKLOG.md).
 
+## Use it from an AI agent
+
+The same engine runs as a local [MCP](https://modelcontextprotocol.io) server. An agent such as Claude Code sends a model and data, and gets text, numbers or a graph back. The server opens no network connection and reads only the folders you allow, but your agent, and its provider, see what it sends and receives.
+
+You need Node 22.13 or newer and the `build-web/mcp` folder from the web build below. Then:
+
+```bash
+claude mcp add theta-hat -- node /path/to/mcp/server.mjs --allow /path/to/data
+```
+
+[docs/mcp.md](docs/mcp.md) has the tools, an example and what to check in an agent's answer.
+
+## Build
+
+You need Git, CMake 3.25 or newer, a C17 and C++17 compiler, and Node 22 or newer for the web tests. The first build downloads two Boost header libraries with fixed checksums, and takes a few minutes to compile SymEngine.
+
+```bash
+git clone --recursive https://github.com/Qjs/theta-hat.git
+cd theta-hat
+```
+
+**Web app.** Install and activate [Emscripten](https://emscripten.org) 5.0.0, then:
+
+```bash
+emcmake cmake -S . -B build-web -DCMAKE_BUILD_TYPE=Release
+cmake --build build-web -j4
+ctest --test-dir build-web --output-on-failure
+tools/make_site.sh build-web site
+python3 -m http.server 8123 --bind 127.0.0.1 --directory site
+```
+
+Open http://127.0.0.1:8123. The `site` folder is complete, licence texts included, and works on any static host without special headers. It is about 1 MB compressed.
+
+**MCP server.** The web build also makes `build-web/mcp`, a folder you can move anywhere. For its test with the official MCP client, run `npm ci --ignore-scripts --prefix tests/mcp/official` and configure again.
+
+**Desktop app and tests.** Install the SDL3 and OpenGL development files, then:
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j4
+ctest --test-dir build --output-on-failure
+./build/theta-hat
+```
+
+Add `-DPE_APP=OFF` to build only the tests, which need no SDL3. `ctest -LE slow` leaves out the simulations that check the intervals.
+
+## How it works
+
+Your text is read by the app's own parser and never run as code. [SymEngine](https://github.com/symengine/symengine) works out the exact derivatives, and a Levenberg–Marquardt fit in C uses them. The tests compare fits with certified results from [NIST](https://www.itl.nist.gov/div898/strd/), run every example in the guides, and simulate thousands of data sets to see how often the intervals hold the true value.
+
+| Folder | Holds |
+|---|---|
+| `src/core` | Parser, fitting and statistics in portable C99 |
+| `src/sym` | Derivatives, through SymEngine |
+| `src/session`, `src/engine`, `src/plot` | The app without a window, and its charts |
+| `src/ui`, `web` | The interface, with SDL3, Dear ImGui and ImPlot, and the page around it |
+| `mcp` | The server for AI agents |
+| `examples`, `help` | Example models and data, all synthetic, and the guides |
+
 ## The original demo
 
 The first line-and-decay demo is still here until its removal is agreed. It lives in `src/app.c`, `src/fit.*`, `web/index.html`, `web/main.mjs` and `web/bridge.mjs`, and shares no code with the new app. With Zig 0.13.0 or newer:
@@ -82,6 +181,12 @@ The first line-and-decay demo is still here until its removal is agreed. It live
 
 It fits x,y pairs to y = a x + b or y = a exp(−k(x − x₀)) + b and gives no uncertainty estimates.
 
-## Development
+## Contribute
 
-Start with [AGENTS.md](AGENTS.md) and [docs/BACKLOG.md](docs/BACKLOG.md). The design is in [docs/superpowers/specs](docs/superpowers/specs).
+Reports of a wrong number, a confusing message or a model that will not fit are welcome in [Issues](https://github.com/Qjs/theta-hat/issues). A saved `.theta` project makes a problem easy to repeat, but it contains your data, so share only what may be public.
+
+Before changing code, read [AGENTS.md](AGENTS.md), then [docs/BACKLOG.md](docs/BACKLOG.md) for what is planned.
+
+## Licence
+
+[MIT](LICENSE). The libraries and fonts it uses have their own licences, listed in [docs/third-party.md](docs/third-party.md).

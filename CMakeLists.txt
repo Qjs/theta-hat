@@ -165,7 +165,7 @@ if(EMSCRIPTEN)
 
     file(GLOB mcp_sources CONFIGURE_DEPENDS mcp/*.mjs mcp/package.json)
     set(mcp_licences
-        SymEngine external/symengine/LICENSE cimgui external/cimgui/LICENSE Dear-ImGui external/cimgui/imgui/LICENSE.txt
+        Theta-hat LICENSE SymEngine external/symengine/LICENSE cimgui external/cimgui/LICENSE Dear-ImGui external/cimgui/imgui/LICENSE.txt
         cimplot external/cimplot/LICENSE ImPlot external/cimplot/implot/LICENSE fonts-OFL docs/licences/fonts-OFL.txt
         Emscripten ${EMSCRIPTEN_ROOT_PATH}/LICENSE musl ${EMSCRIPTEN_ROOT_PATH}/system/lib/libc/musl/COPYRIGHT
         # Holds the whole Apache License 2.0, which Roboto needs too.
