@@ -115,6 +115,73 @@
       link.click();
       setTimeout(function () { URL.revokeObjectURL(link.href); }, 10000);
     }
+
+    // Workers that do the refits of a bootstrap, each with a memory of its own. If they cannot run,
+    // the app does the refits itself, more slowly and with the same result.
+    var helpers = [], noHelpers = !window.Worker;
+    function peHelp(at, len, id) {
+      peHelpStop();
+      if (noHelpers) return 0;
+      var job = Module.HEAPU8.slice(at, at + len), most = Math.min(8, Math.max(1, (navigator.hardwareConcurrency || 2) - 1));
+      try {
+        while (helpers.length < most) helpers.push(newHelper());
+      } catch (e) {
+        noHelpers = true;
+        return 0;
+      }
+      helpers.forEach(function (h) {
+        h.id = id;
+        h.size = 4;
+        h.worker.postMessage({ job: job, id: id });
+        nextRefits(h);
+      });
+      return 1;
+    }
+    function newHelper() {
+      var h = { worker: new Worker('theta-hat-worker.js'), busy: false };
+      h.worker.onmessage = function (e) {
+        if (helpers.indexOf(h) < 0 || (!e.data.failed && e.data.id !== h.id)) return; // stopped meanwhile
+        if (e.data.failed || !takeRefits(e.data)) return helpersFail();
+        var took = performance.now() - h.sent; // aim at a tenth of a second each
+        h.size = Math.min(500, Math.max(1, Math.round(h.size * Math.min(4, 100 / Math.max(took, 1)))));
+        nextRefits(h);
+        Module._pe_web_wake();
+      };
+      h.worker.onerror = h.worker.onmessageerror = function (e) {
+        if (e.preventDefault) e.preventDefault();
+        if (helpers.indexOf(h) >= 0) helpersFail();
+      };
+      return h;
+    }
+    function nextRefits(h) {
+      var n = Module._pe_web_boot_claim(h.id, h.size);
+      h.busy = n > 0;
+      if (!n) return;
+      h.sent = performance.now();
+      h.worker.postMessage({ from: Module._pe_web_boot_from(), n: n });
+    }
+    function takeRefits(m) {
+      var at = Module._malloc(m.results.length);
+      if (!at) return false;
+      Module.HEAPU8.set(m.results, at);
+      var ok = Module._pe_web_boot_put(m.id, m.from, m.n, at, m.results.length / 8);
+      Module._free(at);
+      return ok;
+    }
+    function peHelpStop() { // a busy worker hears nothing until it is done, so it is ended instead
+      helpers = helpers.filter(function (h) {
+        if (h.busy) h.worker.terminate();
+        return !h.busy;
+      });
+    }
+    function helpersFail() {
+      console.warn('Background workers failed; the bootstrap goes on without them.');
+      noHelpers = true;
+      helpers.forEach(function (h) { h.worker.terminate(); });
+      helpers = [];
+      Module._pe_web_boot_alone();
+      Module._pe_web_wake();
+    }
   </script>
   {{{ SCRIPT }}}
 </body>

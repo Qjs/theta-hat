@@ -83,7 +83,7 @@ Built with Emscripten 5.0.0 and run in Node, not yet in a browser. The code is n
 
 - Core code stays portable C99 with double precision, caller-owned buffers and no fast-math. UI code is C17, as in Epicycles. Only `src/sym` and vendored libraries are C++. **(call)**
 - CMake builds native and web versions from the same source. Native exists for tests and desktop use. **(call)**
-- **Workers do not use shared memory.** Threads in WASM need HTTP headers that GitHub Pages, where the sibling apps are hosted, does not let us set. Each worker is a separate instance of a small headless module. It receives the compiled tape and data and does not contain SymEngine.
+- **Workers do not use shared memory.** Threads in WASM need HTTP headers that GitHub Pages, where the sibling apps are hosted, does not let us set. Each worker is a separate instance of a small headless module. It receives the compiled tape and data and does not contain SymEngine. As built: only for the refits of a bootstrap, through `src/core/job` and `src/platform/helpers`; there is no `src/jobs`, and the desktop app has no threads.
 - A tape is data. It is bounds-checked before use, including when a worker receives it.
 
 ## 4. Model language

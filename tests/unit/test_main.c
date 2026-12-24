@@ -19,6 +19,7 @@ int main(void) {
     suite_nist();
     suite_stats();
     suite_bootstrap();
+    suite_job();
     suite_likelihood();
     suite_session();
     suite_examples();

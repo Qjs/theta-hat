@@ -36,6 +36,7 @@ add_library(pe_core STATIC
     src/core/fit.c
     src/core/stats.c
     src/core/bootstrap.c
+    src/core/job.c
     src/core/likelihood.c
     src/core/compare.c
     src/core/highlight.c
@@ -224,6 +225,7 @@ if(PE_APP)
         src/ui/plots.c
         src/ui/status_pane.c
         src/platform/files.c
+        src/platform/helpers.c
         ${math_font_sources}
     )
     target_link_libraries(theta-hat PRIVATE pe_plot pe_session pe_core pe_imgui_window pe_sdl)
@@ -244,6 +246,16 @@ if(PE_APP)
             -sEXPORTED_FUNCTIONS=_main,_malloc,_free
             -sEXPORTED_RUNTIME_METHODS=UTF8ToString,HEAPU8
             --shell-file=${shell})
+
+        # Web workers for the bootstrap: only the numerical core, in files of its own.
+        add_executable(theta-hat-worker src/platform/worker.c)
+        target_link_libraries(theta-hat-worker PRIVATE pe_core)
+        pe_set_warnings(theta-hat-worker)
+        set_target_properties(theta-hat-worker PROPERTIES SUFFIX ".js" LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/web/worker.js)
+        target_link_options(theta-hat-worker PRIVATE --no-entry -sENVIRONMENT=worker -sFILESYSTEM=0 -sALLOW_MEMORY_GROWTH=1
+            -sSTACK_SIZE=1MB -sEXPORTED_FUNCTIONS=_malloc,_free -sEXPORTED_RUNTIME_METHODS=HEAPU8
+            --pre-js=${CMAKE_CURRENT_SOURCE_DIR}/web/worker.js)
+        add_dependencies(theta-hat theta-hat-worker)
     endif()
 endif()
 

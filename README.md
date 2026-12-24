@@ -24,7 +24,7 @@ You need CMake 3.25 or newer, a C17 and C++17 compiler, Node 22 or newer for the
     ctest --test-dir build-web --output-on-failure
     python3 -m http.server 8123 --bind 127.0.0.1 --directory build-web
 
-Open http://127.0.0.1:8123/theta-hat.html. To publish the app, copy `theta-hat.html`, `.js` and `.wasm` to any static host, together with the licence texts named in [docs/third-party.md](docs/third-party.md). The three files are about 1 MB compressed.
+Open http://127.0.0.1:8123/theta-hat.html. To publish the app, copy `theta-hat.html`, `.js` and `.wasm`, and `theta-hat-worker.js` and `.wasm`, to one folder on any static host, together with the licence texts named in [docs/third-party.md](docs/third-party.md). They are about 1 MB compressed. The host needs no special headers.
 
 **MCP server.** The web build also makes `build-web/mcp`, a complete folder that needs only Node 22.13 or newer. [docs/mcp.md](docs/mcp.md) shows how to connect it to an agent. For its test with the official MCP client, run `npm ci --ignore-scripts --prefix tests/mcp/official` and configure again.
 

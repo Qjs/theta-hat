@@ -15,6 +15,7 @@ add_executable(pe_tests
     test_nist.c
     test_stats.c
     test_bootstrap.c
+    test_job.c
     test_likelihood.c
     test_session.c
     test_examples.c
@@ -44,6 +45,16 @@ if(EMSCRIPTEN)
     file(GLOB mcp_tests CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/tests/mcp/*.test.mjs)
     add_test(NAME pe.mcp COMMAND node --test ${mcp_tests})
     set_tests_properties(pe.mcp PROPERTIES ENVIRONMENT PE_MCP_DIR=${CMAKE_BINARY_DIR}/mcp)
+    if(PE_APP)
+        add_executable(pe_make_job ${CMAKE_SOURCE_DIR}/tests/web/make_job.c helpers.c nist.c)
+        pe_set_warnings(pe_make_job)
+        target_include_directories(pe_make_job PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+        target_compile_definitions(pe_make_job PRIVATE PE_TEST_DATA="${CMAKE_SOURCE_DIR}/tests/data")
+        target_link_libraries(pe_make_job PRIVATE pe_sym pe_core unity::framework)
+        target_link_options(pe_make_job PRIVATE -sENVIRONMENT=node -sNODERAWFS=1 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1MB -sEXIT_RUNTIME=1)
+        add_test(NAME pe.worker COMMAND node --test ${CMAKE_SOURCE_DIR}/tests/web/worker.test.mjs)
+        set_tests_properties(pe.worker PROPERTIES ENVIRONMENT "PE_WEB_DIR=${CMAKE_BINARY_DIR};PE_MAKE_JOB=$<TARGET_FILE:pe_make_job>")
+    endif()
     # With the official client, once it is there: npm ci --prefix tests/mcp/official
     if(EXISTS ${CMAKE_SOURCE_DIR}/tests/mcp/official/node_modules)
         add_test(NAME pe.mcp.official COMMAND node --test ${CMAKE_SOURCE_DIR}/tests/mcp/official/client.test.mjs)

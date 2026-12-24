@@ -35,13 +35,15 @@ Known gaps, found in review and not yet fixed:
 - A run name with invisible characters is written out in results, and `predict` does not accept that written form.
 - Tried with Claude Code on Linux only: a fit with a graph, a model the data cannot determine, and a file with decimal commas. Other agents, Windows and macOS are untested.
 
-## Stage 2 · Bootstrap · in progress
+## Stage 2 · Bootstrap · done
 
 Done: residual, row (case) and whole-run resampling in `src/core/bootstrap`, run between frames with progress and cancel; histograms and a comparison with the intervals of the fit; coverage simulations (`ctest -L slow`). Every refit has its own random numbers, so the result does not depend on how the work is divided. Confidence and prediction bands for curves and sub-equations from the same refits, worked out between frames; bootstraps through the MCP tools `fit_model`, `predict` and `plot`.
 
 Project files in `src/project`: one `.theta` text file with the model, data, start values and settings, read strictly and opened only as a whole; a new fit is compared with the saved estimates.
 
-Still to do: background workers without shared memory. Later, if wanted: recovery after a reload, and project files through MCP.
+In the browser, web workers without shared memory do the refits (`src/core/job`, `src/platform/worker.c`, `web/worker.js`). Each gets the tape and the numbers, and answers with ranges of refits; the result is the same to the last bit for any number of workers, and when they fail the app does the rest between frames. Measured on 8 cores with 3,000 rows and 7 parameters: 2,000 refits in 2.5 s with 7 workers, 17 s without. Single fits stay on the page: with 10,000 rows and 22 parameters one takes 0.14 s, with no step over 33 ms. The desktop app still refits between frames.
+
+Later, if wanted: threads for the desktop app and the MCP server, recovery after a reload, and project files through MCP.
 
 *Done when* coverage tests pass, results match for one and several workers, and the interface stays responsive.
 

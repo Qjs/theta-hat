@@ -1,3 +1,4 @@
+#include "core/job.h"
 #include "core/likelihood.h"
 #include "session.h"
 #include "q_util.h"
@@ -385,6 +386,77 @@ static void test_session_bootstrap_cancel_and_restart(void) {
     pe_session_free(s);
 }
 
+/* Helpers with a memory of their own, as web workers are. */
+static void test_session_bootstrap_shared(void) {
+    PeSession *s = curve_session(), *alone = curve_session();
+    run(s);
+    run(alone);
+    boot(alone, PE_BOOT_ROW, 300);
+    const PeBootOptions o = {PE_BOOT_ROW, 300, 1};
+    size_t len;
+    TEST_ASSERT_NULL(pe_session_boot_share(s, &len)); /* none is running */
+    TEST_ASSERT_TRUE(pe_session_bootstrap(s, &o));
+    u8 *bytes = pe_session_boot_share(s, &len);
+    TEST_ASSERT_NOT_NULL(bytes);
+    PeJob *job = pe_job_read(bytes, len);
+    TEST_ASSERT_NOT_NULL(job);
+    for (int i = 0; i < 10; i++) pe_session_tick(s, 5);
+    TEST_ASSERT_EQUAL_INT(0, view(s).boot_done); /* left to them */
+    const int id = view(s).boot_id, stride = pe_job_stride(job);
+    f64 *out = malloc((size_t)(40 * stride) * sizeof *out);
+    int from, n;
+    TEST_ASSERT_EQUAL_INT(0, pe_session_boot_claim(s, id - 1, 40, &from));
+    for (int k = 0; k < 3; k++) {
+        TEST_ASSERT_EQUAL_INT(40, n = pe_session_boot_claim(s, id, 40, &from));
+        if (k == 1) continue; /* this one never answers */
+        pe_job_run(job, from, n, out);
+        const int before = view(s).boot_done;
+        TEST_ASSERT_TRUE(pe_session_boot_put(s, id - 1, from, n, out, (size_t)(n * stride))); /* late, not wrong */
+        TEST_ASSERT_EQUAL_INT(before, view(s).boot_done);
+        TEST_ASSERT_FALSE(pe_session_boot_put(s, id, from, n, out, 1));
+        TEST_ASSERT_TRUE(pe_session_boot_put(s, id, from, n, out, (size_t)(n * stride)));
+    }
+    TEST_ASSERT_EQUAL_INT(80, view(s).boot_done);
+    pe_session_boot_alone(s);
+    for (int i = 0; i < 100000 && view(s).boot_running; i++) pe_session_tick(s, 5);
+    const PeBootResult *a = view(alone).boot, *b = view(s).boot;
+    TEST_ASSERT_NOT_NULL(b);
+    TEST_ASSERT_EQUAL_MEMORY(a->se, b->se, (size_t)a->nfree * sizeof *a->se);
+    TEST_ASSERT_EQUAL_MEMORY(a->lo, b->lo, (size_t)a->nfree * sizeof *a->lo);
+
+    TEST_ASSERT_TRUE(pe_session_bootstrap(s, &o)); /* a second one, wholly by helpers */
+    TEST_ASSERT_NOT_EQUAL(id, view(s).boot_id);
+    free(bytes);
+    bytes = pe_session_boot_share(s, &len);
+    while ((n = pe_session_boot_claim(s, view(s).boot_id, 40, &from)) > 0) {
+        pe_job_run(job, from, n, out);
+        TEST_ASSERT_TRUE(pe_session_boot_put(s, view(s).boot_id, from, n, out, (size_t)(n * stride)));
+    }
+    b = view(s).boot; /* there at once, without a tick */
+    TEST_ASSERT_NOT_NULL(b);
+    TEST_ASSERT_EQUAL_MEMORY(a->hi, b->hi, (size_t)a->nfree * sizeof *a->hi);
+
+    TEST_ASSERT_TRUE(pe_session_bootstrap(s, &o)); /* cancelled: a late answer changes nothing */
+    free(bytes);
+    bytes = pe_session_boot_share(s, &len);
+    const int late = view(s).boot_id;
+    n = pe_session_boot_claim(s, late, 40, &from);
+    pe_job_run(job, from, n, out);
+    pe_session_cancel(s);
+    TEST_ASSERT_TRUE(pe_session_boot_put(s, late, from, n, out, (size_t)(n * stride)));
+    TEST_ASSERT_FALSE(view(s).boot_running);
+    TEST_ASSERT_EQUAL_STRING("Cancelled.", view(s).boot_note);
+    pe_session_boot_alone(s);
+    TEST_ASSERT_TRUE(pe_session_bootstrap(s, &o)); /* the next one is not theirs until it is shared */
+    pe_session_tick(s, 5);
+    TEST_ASSERT_TRUE(!view(s).boot_running || view(s).boot_done > 0);
+    free(out);
+    free(bytes);
+    pe_job_free(job);
+    pe_session_free(s);
+    pe_session_free(alone);
+}
+
 /* Made-up refits, to see what is said about them. */
 static void test_session_bootstrap_verdict(void) {
     PeSession *s = line_session();
@@ -720,6 +792,7 @@ void suite_session(void) {
     RUN_TEST(test_session_rank_deficient);
     RUN_TEST(test_session_bootstrap);
     RUN_TEST(test_session_bootstrap_cancel_and_restart);
+    RUN_TEST(test_session_bootstrap_shared);
     RUN_TEST(test_session_bootstrap_verdict);
     RUN_TEST(test_session_compares_fits);
     RUN_TEST(test_session_compares_only_what_can_be_compared);

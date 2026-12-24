@@ -46,6 +46,16 @@ void pe_session_cancel(PeSession *s); /* the bootstrap when one is running, or e
  * advances it. False: see the view's boot_note. */
 bool pe_session_bootstrap(PeSession *s, const PeBootOptions *o);
 
+/* Give the bootstrap that has just begun to helpers. Returns the bytes for pe_job_read, which the caller
+ * frees, or NULL when none is running or there is no memory. From then on pe_session_tick leaves the
+ * refits to them. id must be the view's boot_id: anything for an older bootstrap is ignored. */
+u8 *pe_session_boot_share(PeSession *s, size_t *len);
+int pe_session_boot_claim(PeSession *s, int id, int most, int *from);
+/* False only when the answer is wrong: one that comes after a cancel is no fault of the helper. */
+bool pe_session_boot_put(PeSession *s, int id, int from, int n, const f64 *results, size_t len);
+/* The helpers failed: pe_session_tick does the rest. */
+void pe_session_boot_alone(PeSession *s);
+
 /* What the next bootstrap will use. PE_BOOT_RESIDUAL stands for the way that suits the objective. */
 void pe_session_set_boot_options(PeSession *s, const PeBootOptions *o);
 
@@ -87,6 +97,7 @@ typedef struct {
     const PeStats *stats;
     bool boot_running;
     int boot_done, boot_refits;     /* progress while running */
+    int boot_id;                    /* another number for every bootstrap */
     const PeBootResult *boot;       /* finished, at the view's level */
     const PeBoot *boot_fits;        /* the same one, for pe_boot_limits */
     const PeDiags *boot_warnings;

@@ -38,6 +38,16 @@ PeBoot *pe_boot_begin(const PeProblem *p, const f64 *free, const f64 *lo, const 
                       const PeBootOptions *o, PeDiags *d);
 /* Take up to this many solver steps. True when every refit has ended. */
 bool pe_boot_step(PeBoot *b, int steps);
+
+/* Helpers can do refits too, in any order: the result is the same to the last bit. Claim up to most
+ * refits that nobody has yet; returns how many, from *from on, or 0 when none are left. */
+int pe_boot_claim(PeBoot *b, int most, int *from);
+/* What pe_job_run gave for claimed refits, len values in all. False, changing nothing, when it does not fit. */
+bool pe_boot_put(PeBoot *b, int from, int n, const f64 *results, size_t len);
+/* The helpers are gone: what they had claimed is free again. */
+void pe_boot_unclaim(PeBoot *b);
+/* One refit in full, whatever its number, without keeping it. set gets nfree values. False when it failed. */
+bool pe_boot_refit(PeBoot *b, int refit, f64 *set);
 /* After the end: standard errors, bias and intervals at a level. Warnings say when not to rely on
  * them. False, with a message, when too few refits succeeded; se is then NaN. */
 bool pe_boot_summarise(PeBoot *b, f64 level, PeDiags *warnings);

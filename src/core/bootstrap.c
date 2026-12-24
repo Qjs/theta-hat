@@ -7,6 +7,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+enum { FREE, CLAIMED, GOOD, FAILED }; /* what became of a refit */
+
 struct PeBoot {
     PeProblem p, drawn;   /* the data as measured, and the data set being fitted */
     PeDataset set;        /* of drawn; borrows the inputs and run names */
@@ -15,10 +17,12 @@ struct PeBoot {
     f64 scatter;          /* of the fitted distribution, for weight 1 */
     int npool, nrow;      /* residuals to draw from; rows with measurements */
     PeFit *fit;           /* NULL between refits */
+    int now, next;        /* the refit it is for; none before next is free */
     f64 *numbers;         /* everything below points into this block or the next */
-    f64 *sets;            /* refits x nfree: each good refit, in order; NaN for a parameter it says nothing about */
+    f64 *sets;            /* refits x nfree: each good refit, in order once all have ended; NaN for a parameter it says nothing about */
     f64 *x, *lo, *hi, *yhat, *pool, *start, *low, *high;
     int *integers;
+    int *state;                  /* by refit */
     int *rows, *group, *group_n; /* rows with measurements, by run; where each one's group begins and its size */
     int *times;                  /* how often a row was drawn */
     int *run_was, *run_now;      /* runs of the drawn set, and back */
@@ -114,7 +118,7 @@ PeBoot *pe_boot_begin(const PeProblem *p, const f64 *x, const f64 *lo, const f64
     PeBoot *b = calloc(1, sizeof *b);
     if (b) {
         b->numbers = calloc((6 + 4 + 2 * refits) * n + 4 * m, sizeof *b->numbers);
-        b->integers = calloc(2 * m + 5 * rows + 2 * runs + n, sizeof *b->integers);
+        b->integers = calloc(2 * m + 5 * rows + 2 * runs + n + refits, sizeof *b->integers);
     }
     if (!b || !b->numbers || !b->integers) {
         pe_boot_free(b);
@@ -137,7 +141,8 @@ PeBoot *pe_boot_begin(const PeProblem *p, const f64 *x, const f64 *lo, const f64
     b->set.obs_eq = in, in += m;
     b->run_was = in, in += runs;
     b->run_now = in, in += runs;
-    b->r.count = in;
+    b->r.count = in, in += n;
+    b->state = in;
 
     for (size_t i = 0; i < n; i++) {
         b->x[i] = x[i];
@@ -236,8 +241,8 @@ static int original(const PeBoot *b, int i, bool *own) {
     return pe_problem_free_index(&b->p, slot, run < 0 ? 0 : b->run_was[run]);
 }
 
-static bool begin_refit(PeBoot *b) {
-    draw(b, b->r.done);
+static bool begin_refit(PeBoot *b, int refit) {
+    draw(b, refit);
     bool own;
     const int n = pe_problem_nfree(&b->drawn);
     for (int i = 0; i < n; i++) {
@@ -252,32 +257,95 @@ static bool begin_refit(PeBoot *b) {
     return b->fit != NULL;
 }
 
-static void keep(PeBoot *b) {
+/* The parameters of the refit that has just ended, in the full list. */
+static void read_refit(const PeBoot *b, f64 *set) {
     const f64 *x = pe_fit_params(b->fit);
     const int n = pe_problem_nfree(&b->drawn);
-    f64 *set = b->sets + (size_t)(b->r.done - b->r.failed) * (size_t)b->r.nfree;
     for (int j = 0; j < b->r.nfree; j++) set[j] = NAN;
     for (int i = 0; i < n; i++) {
         bool own;
         const int j = original(b, i, &own);
-        if (own && b->r.method == PE_BOOT_RUN) continue;
-        b->r.values[(size_t)j * (size_t)b->r.refits + (size_t)b->r.count[j]++] = set[j] = x[i];
+        if (!own || b->r.method != PE_BOOT_RUN) set[j] = x[i];
     }
 }
 
+/* All refits have ended. They are put in order here, so it does not matter who did which, or when. */
+static void collect(PeBoot *b) {
+    const size_t n = (size_t)b->r.nfree;
+    int good = 0;
+    for (int k = 0; k < b->r.refits; k++) {
+        if (b->state[k] != GOOD) continue;
+        f64 *set = b->sets + (size_t)good++ * n;
+        memmove(set, b->sets + (size_t)k * n, n * sizeof *set);
+        for (size_t j = 0; j < n; j++)
+            if (!isnan(set[j])) b->r.values[j * (size_t)b->r.refits + (size_t)b->r.count[j]++] = set[j];
+    }
+}
+
+/* Refit k has ended, and its parameters are in place if it succeeded. */
+static void ended(PeBoot *b, int k, bool good) {
+    b->state[k] = good ? GOOD : FAILED;
+    b->r.failed += !good;
+    if (++b->r.done == b->r.refits) collect(b);
+}
+
 bool pe_boot_step(PeBoot *b, int steps) {
-    while (b->r.done < b->r.refits && steps > 0) {
-        steps--; /* starting one costs about a step too */
+    for (; steps > 0; steps--) { /* starting one costs about a step too */
+        if (!b->fit && !pe_boot_claim(b, 1, &b->now)) break;
         PeFitStatus st = PE_FIT_DOMAIN;
-        if (b->fit || begin_refit(b)) st = pe_fit_step(b->fit, 1);
+        if (b->fit || begin_refit(b, b->now)) st = pe_fit_step(b->fit, 1);
         if (st == PE_FIT_RUNNING) continue;
-        if (st == PE_FIT_CONVERGED) keep(b);
-        else b->r.failed++;
+        if (st == PE_FIT_CONVERGED) read_refit(b, b->sets + (size_t)b->now * (size_t)b->r.nfree);
         pe_fit_free(b->fit);
         b->fit = NULL;
-        b->r.done++;
+        ended(b, b->now, st == PE_FIT_CONVERGED);
     }
     return b->r.done == b->r.refits;
+}
+
+int pe_boot_claim(PeBoot *b, int most, int *from) {
+    int n = 0;
+    while (b->next < b->r.refits && b->state[b->next] != FREE) b->next++;
+    *from = b->next;
+    while (n < most && b->next < b->r.refits && b->state[b->next] == FREE) b->state[b->next++] = CLAIMED, n++;
+    return n;
+}
+
+void pe_boot_unclaim(PeBoot *b) {
+    for (int k = 0; k < b->r.refits; k++)
+        if (b->state[k] == CLAIMED && !(b->fit && k == b->now)) b->state[k] = FREE;
+    b->next = 0;
+}
+
+bool pe_boot_put(PeBoot *b, int from, int n, const f64 *results, size_t len) {
+    const size_t nfree = (size_t)b->r.nfree, stride = 1 + nfree;
+    if (from < 0 || n < 1 || n > b->r.refits - from || len != (size_t)n * stride) return false;
+    for (int i = 0; i < n; i++) {
+        const f64 *r = results + (size_t)i * stride;
+        if (b->state[from + i] != CLAIMED || (b->fit && from + i == b->now) || (r[0] != 0 && r[0] != 1)) return false;
+        for (size_t j = 1; j <= nfree && r[0] != 0; j++)
+            if (!isfinite(r[j]) && !(isnan(r[j]) && b->r.method == PE_BOOT_RUN)) return false;
+    }
+    for (int i = 0; i < n; i++) {
+        const f64 *r = results + (size_t)i * stride;
+        memcpy(b->sets + (size_t)(from + i) * nfree, r + 1, nfree * sizeof *r);
+        ended(b, from + i, r[0] != 0);
+    }
+    return true;
+}
+
+bool pe_boot_refit(PeBoot *b, int refit, f64 *set) {
+    PeFitStatus st = PE_FIT_DOMAIN;
+    pe_fit_free(b->fit);
+    b->fit = NULL;
+    for (int j = 0; j < b->r.nfree; j++) set[j] = NAN;
+    if (begin_refit(b, refit))
+        do st = pe_fit_step(b->fit, 1);
+        while (st == PE_FIT_RUNNING);
+    if (st == PE_FIT_CONVERGED) read_refit(b, set);
+    pe_fit_free(b->fit);
+    b->fit = NULL;
+    return st == PE_FIT_CONVERGED;
 }
 
 /* ---- what the refits say -------------------------------------------------------------- */

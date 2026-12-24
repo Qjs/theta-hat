@@ -1,4 +1,5 @@
 #include "session.h"
+#include "core/job.h"
 #include "core/likelihood.h"
 #include "examples.h"
 #include "q_util.h"
@@ -40,7 +41,8 @@ struct PeSession {
     char note[320], why[160];
 
     PeBoot *boot; /* running, or finished when boot_done */
-    bool boot_done;
+    bool boot_done, boot_shared; /* shared: helpers do the refits */
+    int boot_id;
     PeDiags boot_warnings;
     char boot_note[320];
 
@@ -107,7 +109,7 @@ static PeProblem problem(const PeSession *s) { return (PeProblem){&s->model, &s-
 static void drop_boot(PeSession *s) {
     pe_boot_free(s->boot);
     s->boot = NULL;
-    s->boot_done = false;
+    s->boot_done = s->boot_shared = false;
     s->boot_note[0] = 0;
     pe_diag_clear(&s->boot_warnings);
 }
@@ -497,6 +499,7 @@ bool pe_session_bootstrap(PeSession *s, const PeBootOptions *o) {
     pe_diag_clear(&d);
     s->boot = pe_boot_begin(&p, s->params, s->lo, s->hi, s->has_stats ? &s->stats : NULL, o, &d);
     if (!s->boot) snprintf(s->boot_note, sizeof s->boot_note, "%s", d.items[0].msg);
+    s->boot_id++;
     return s->boot != NULL;
 }
 
@@ -505,6 +508,7 @@ static bool out_of_time(clock_t begin, f64 budget_ms) { return (f64)(clock() - b
 void pe_session_tick(PeSession *s, f64 budget_ms) {
     const clock_t begin = clock();
     if (s->boot && !s->boot_done) {
+        if (s->boot_shared) return;
         bool ended;
         do {
             ended = pe_boot_step(s->boot, 1);
@@ -572,6 +576,7 @@ void pe_session_view(const PeSession *s, PeView *v) {
     v->boot_running = b && !s->boot_done;
     v->boot_done = b ? b->done : 0;
     v->boot_refits = b ? b->refits : 0;
+    v->boot_id = s->boot_id;
     v->boot = s->boot_done ? b : NULL;
     v->boot_fits = s->boot_done ? s->boot : NULL;
     v->boot_warnings = &s->boot_warnings;
@@ -585,6 +590,31 @@ void pe_session_view(const PeSession *s, PeView *v) {
 
 void pe_session_break_tape(PeSession *s) {
     if (s->tape.nout) s->tape.out[0] = s->tape.out[0] ? s->tape.out[0] - 1 : 1;
+}
+
+u8 *pe_session_boot_share(PeSession *s, size_t *len) {
+    if (!s->boot || s->boot_done) return NULL;
+    const PeProblem p = problem(s);
+    const PeBootResult *r = pe_boot_result(s->boot);
+    u8 *bytes = pe_job_write(&p, s->params, s->lo, s->hi, &s->stats, &(PeBootOptions){r->method, r->refits, r->seed}, len);
+    s->boot_shared = bytes != NULL;
+    return bytes;
+}
+
+static bool shared(const PeSession *s, int id) { return s->boot && !s->boot_done && s->boot_shared && id == s->boot_id; }
+
+int pe_session_boot_claim(PeSession *s, int id, int most, int *from) { return shared(s, id) ? pe_boot_claim(s->boot, most, from) : 0; }
+
+bool pe_session_boot_put(PeSession *s, int id, int from, int n, const f64 *results, size_t len) {
+    if (!shared(s, id)) return true;
+    if (!pe_boot_put(s->boot, from, n, results, len)) return false;
+    if (pe_boot_step(s->boot, 0)) finish_boot(s);
+    return true;
+}
+
+void pe_session_boot_alone(PeSession *s) {
+    if (s->boot && !s->boot_done && s->boot_shared) pe_boot_unclaim(s->boot);
+    s->boot_shared = false;
 }
 
 /* ---- projects --------------------------------------------------------------------------- */

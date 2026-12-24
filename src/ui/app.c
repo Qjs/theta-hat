@@ -1,5 +1,6 @@
 #include "ui/app.h"
 #include "platform/files.h"
+#include "platform/helpers.h"
 #include "project.h"
 #include "q_util.h"
 #include "session.h"
@@ -223,7 +224,32 @@ static f32 clamp_share(f32 share, f32 total, f32 least) {
     return share < low ? low : share > 1 - low ? 1 - low : share;
 }
 
+/* Refits go to the helpers where there are some, and otherwise fill the time between frames. */
+int pe_app_boot_claim(int id, int most, int *from) { return pe_session_boot_claim(session, id, most, from); }
+bool pe_app_boot_put(int id, int from, int n, const f64 *results, size_t len) {
+    return pe_session_boot_put(session, id, from, n, results, len);
+}
+void pe_app_boot_alone(void) { pe_session_boot_alone(session); }
+
+static void share_bootstrap(void) {
+    static int seen, helped; /* the last bootstrap met, and the one the helpers have */
+    PeView v;
+    pe_session_view(session, &v);
+    if (helped && !(v.boot_running && v.boot_id == helped)) {
+        pe_helpers_stop();
+        helped = 0;
+    }
+    if (!v.boot_running || v.boot_id == seen) return;
+    seen = v.boot_id;
+    size_t len;
+    u8 *job = pe_session_boot_share(session, &len);
+    if (job && pe_helpers_start(job, len, seen)) helped = seen;
+    else pe_session_boot_alone(session);
+    free(job);
+}
+
 void pe_app_frame(void) {
+    share_bootstrap();
     pe_session_tick(session, 8);
     menu();
     about_dialog();
