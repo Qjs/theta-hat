@@ -5,11 +5,13 @@
 #include "ui/data_pane.h"
 #include "ui/editor.h"
 #include "ui/help.h"
+#include "ui/math.h"
 #include "ui/params_pane.h"
 #include "ui/plots.h"
 #include "ui/status_pane.h"
 #include "ui/theme.h"
 
+#include <math.h>
 #include <string.h>
 
 static PeSession *session;
@@ -79,8 +81,37 @@ static void confirm_example(void) {
     igEndPopup();
 }
 
+static bool about; /* open the dialog at the next frame */
+
+static void about_dialog(void) {
+    const char *title = "About Theta-hat";
+    if (about) igOpenPopup_Str(title, 0);
+    about = false;
+    igSetNextWindowPos(ImGuiViewport_GetCenter(igGetMainViewport()), ImGuiCond_Always, (ImVec2_c){0.5f, 0.5f});
+    if (!igBeginPopupModal(title, NULL, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) return;
+    const f32 em = igGetFontSize();
+    ui_logo(roundf(5 * em), 0);
+    igSameLine(0, em);
+    igBeginGroup();
+    igPushFont(ui_font_title, 22);
+    ui_text(UI_TEXT, "Theta-hat");
+    igPopFont();
+    ui_text(UI_DIM, "Version " PE_VERSION " \xC2\xB7 QED Laboratory");
+    ui_text(UI_TEXT, "Fit your own equations to your own data.");
+    igEndGroup();
+    igSpacing();
+    igPushTextWrapPos(igGetCursorPosX() + 28 * em);
+    igTextUnformatted("A theta with a hat is how statistics writes an estimated parameter. "
+                      "Everything runs on your computer, and your data stay there.", NULL);
+    igPopTextWrapPos();
+    igSpacing();
+    if (ui_primary_button("Close") || ui_escape()) igCloseCurrentPopup();
+    igEndPopup();
+}
+
 static void menu(void) {
     if (!igBeginMainMenuBar()) return;
+    ui_logo(igGetFrameHeight() - 6, igGetFrameHeight());
     if (igBeginMenu("Data", true)) {
         if (igMenuItem_Bool("Open data...", NULL, false, true)) pe_files_open();
         igEndMenu();
@@ -97,6 +128,8 @@ static void menu(void) {
     if (igBeginMenu("Help", true)) {
         if (igMenuItem_Bool("Data format", NULL, false, true)) pe_help_open("data-format");
         if (igMenuItem_Bool("Model language", NULL, false, true)) pe_help_open("model-language");
+        igSeparator();
+        if (igMenuItem_Bool("About Theta-hat", NULL, false, true)) about = true;
         igEndMenu();
     }
     igEndMainMenuBar();
@@ -119,6 +152,7 @@ static f32 clamp_share(f32 share, f32 total, f32 least) {
 void pe_app_frame(void) {
     pe_session_tick(session, 8);
     menu();
+    about_dialog();
     if (igIsKeyChordPressed_InputFlags(ImGuiMod_Ctrl | ImGuiKey_Enter, ImGuiInputFlags_None, 0)) pe_status_fit(session);
 
     const ImGuiViewport *vp = igGetMainViewport();

@@ -99,7 +99,7 @@ async function call(tool, args, signal) {
 
 const {version} = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
 const protocol = createProtocol({
-  tools: TOOLS, call, instructions: INSTRUCTIONS, info: {name: 'parameter-estimation', title: 'Parameter estimation', version},
+  tools: TOOLS, call, instructions: INSTRUCTIONS, info: {name: 'theta-hat', title: 'Theta-hat', version},
   send: message => process.stdout.write(`${JSON.stringify(message)}\n`),
 });
 

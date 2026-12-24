@@ -47,7 +47,21 @@ static void draw(void) {
     SDL_GL_SwapWindow(window);
 }
 
+#ifndef __EMSCRIPTEN__
+extern const u8 pe_window_icon[];
+extern const u32 pe_window_icon_size;
+
+/* Some desktops take the icon from their own files instead, so failing here is no error. */
+static void set_icon(void) {
+    SDL_Surface *icon = SDL_LoadBMP_IO(SDL_IOFromConstMem(pe_window_icon, pe_window_icon_size), true);
+    if (!icon) return;
+    SDL_SetWindowIcon(window, icon);
+    SDL_DestroySurface(icon);
+}
+#endif
+
 static bool start(void) {
+    SDL_SetAppMetadata("Theta-hat", PE_VERSION, "theta-hat");
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) return false;
 #ifdef __EMSCRIPTEN__
     const char *glsl = "#version 300 es";
@@ -61,11 +75,12 @@ static bool start(void) {
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
 #endif
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
-    window = SDL_CreateWindow("Parameter Estimation", 1440, 900,
+    window = SDL_CreateWindow("Theta-hat", 1440, 900,
                               SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
     if (!window) return false;
 #ifndef __EMSCRIPTEN__
     SDL_SetWindowMinimumSize(window, 1024, 700);
+    set_icon();
 #endif
     gl = SDL_GL_CreateContext(window);
     if (!gl || !SDL_GL_MakeCurrent(window, gl)) return false;
@@ -107,7 +122,7 @@ int main(int argc, char **argv) {
     (void)argv;
     if (!start()) {
         SDL_Log("Could not start: %s", SDL_GetError());
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Parameter Estimation could not start", SDL_GetError(), NULL);
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Theta-hat could not start", SDL_GetError(), NULL);
         return 1;
     }
 #ifdef __EMSCRIPTEN__

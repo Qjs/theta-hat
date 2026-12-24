@@ -12,7 +12,7 @@ You need Node 22.13 or newer and the folder `build-web/mcp` from the [web build]
 
 For Claude Code, with your own two paths:
 
-    claude mcp add parameter-estimation -- node /path/to/mcp/server.mjs --allow /path/to/data
+    claude mcp add theta-hat -- node /path/to/mcp/server.mjs --allow /path/to/data
 
 Start Claude Code in your data folder, or give it the full path of the file. It looks for files where it was started, and is refused if that is not an allowed folder.
 
@@ -21,7 +21,7 @@ For other clients that start a local server, the usual form is:
 ```json
 {
   "mcpServers": {
-    "parameter-estimation": {
+    "theta-hat": {
       "command": "node",
       "args": ["/path/to/mcp/server.mjs", "--allow", "/path/to/data"]
     }

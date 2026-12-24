@@ -30,15 +30,10 @@ const PeMathMeasure ui_math_measure = {width, NULL};
 
 f32 ui_math_size(void) { return igGetFontSize() * 1.2f; }
 
-void ui_math(const PeMath *m) {
-    const ImVec2_c at = igGetCursorScreenPos();
-    igDummy((ImVec2_c){ceilf(m->w), ceilf(m->up + m->down)});
-    if (!igIsItemVisible()) return;
+static void draw_items(const PeMathItem *items, int n, ImVec2_c at, f32 base, ImU32 color) {
     ImDrawList *d = igGetWindowDrawList();
-    const ImU32 color = ui_color32(UI_TEXT);
-    const f32 base = roundf(at.y + m->up);
-    for (int i = 0; i < m->n; i++) {
-        const PeMathItem *t = &m->items[i];
+    for (int i = 0; i < n; i++) {
+        const PeMathItem *t = &items[i];
         const f32 x = at.x + t->x, y = base + t->y;
         if (t->rule) {
             const f32 high = fmaxf(1, roundf(t->size)), top = roundf(y - high / 2), left = roundf(x);
@@ -50,4 +45,27 @@ void ui_math(const PeMath *m) {
         const ImVec2_c pos = {roundf(x), roundf(y - baked->Ascent * size / baked->Size)};
         ImDrawList_AddText_FontPtr(d, fonts[t->font], size, pos, color, t->text, NULL, 0, NULL);
     }
+}
+
+void ui_math(const PeMath *m) {
+    const ImVec2_c at = igGetCursorScreenPos();
+    igDummy((ImVec2_c){ceilf(m->w), ceilf(m->up + m->down)});
+    if (igIsItemVisible()) draw_items(m->items, m->n, at, roundf(at.y + m->up), ui_color32(UI_TEXT));
+}
+
+/* The numbers are those that assets/logo/make.py prints, so that this looks like the icon. */
+void ui_logo(f32 side, f32 line) {
+    ImVec2_c at = igGetCursorScreenPos();
+    const f32 em = 0.8125f * side, x = 0.2981f * side;
+    const PeMathItem mark[] = {
+        {.font = PE_MATH_ITALIC, .x = x, .size = em, .text = "\xCE\xB8"},
+        {.font = PE_MATH_ROMAN, .x = x + 0.0681f * em, .y = -0.2639f * em, .size = em, .text = "^"},
+    };
+    line = fmaxf(line, side);
+    igDummy((ImVec2_c){side, line});
+    at.y += floorf((line - side) / 2);
+    if (!igIsItemVisible()) return;
+    ImDrawList_AddRectFilled(igGetWindowDrawList(), at, (ImVec2_c){at.x + side, at.y + side}, igGetColorU32_Vec4((ImVec4_c){0.106f, 0.380f, 0.788f, 1}),
+                             0.2188f * side, 0);
+    draw_items(mark, ARRAY_LEN(mark), at, roundf(at.y + 0.8851f * side), igGetColorU32_Vec4((ImVec4_c){1, 1, 1, 1}));
 }

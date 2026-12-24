@@ -1,6 +1,6 @@
-# Working on Parameter Estimation
+# Working on Theta-hat
 
-Build a local, interactive fitting tool for engineers. Preserve the working example at every merge. Follow the user's requested scope. For an open-ended development pass choose the first approved, unblocked stage in docs/BACKLOG.md. Read its acceptance criteria and inspect existing changes before editing.
+Theta-hat is a local, interactive fitting tool for engineers. Preserve the working example at every merge. Follow the user's requested scope. For an open-ended development pass choose the first approved, unblocked stage in docs/BACKLOG.md. Read its acceptance criteria and inspect existing changes before editing.
 
 ## Boundaries
 

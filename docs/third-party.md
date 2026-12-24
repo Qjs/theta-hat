@@ -15,7 +15,7 @@ Versions are pinned: submodules by commit, downloads by checksum or toolchain ve
 | [Emscripten](https://emscripten.org) runtime | 5.0.0 | MIT or NCSA; musl MIT; libc++ Apache-2.0 with LLVM exception | Web build | yes |
 | Karla Regular | with Dear ImGui | SIL OFL 1.1 | Body text | yes |
 | Cousine Regular | with Dear ImGui | SIL OFL 1.1 | Model editor | yes |
-| [KaTeX fonts](https://github.com/KaTeX/KaTeX) Main Regular, Math Italic, Size2 and Size4 | KaTeX 0.16.28, unchanged copies in `assets/fonts` | SIL OFL 1.1, `docs/licences/fonts-OFL.txt` | Formulas | yes, not in the MCP server |
+| [KaTeX fonts](https://github.com/KaTeX/KaTeX) Main Regular, Math Italic, Size2 and Size4 | KaTeX 0.16.28, unchanged copies in `assets/fonts` | SIL OFL 1.1, `docs/licences/fonts-OFL.txt` | Formulas, and the logo in `assets/logo`, drawn from two of their outlines | yes, not in the MCP server |
 | Roboto Medium | with Dear ImGui | Apache-2.0 | Pane titles | yes |
 | [MCP TypeScript client](https://github.com/modelcontextprotocol/typescript-sdk) and its 13 dependencies | 2.6.0, `tests/mcp/official/package-lock.json` | see each package | One compatibility test of the MCP server | no |
 | [Unity](https://github.com/ThrowTheSwitch/Unity) | 2.7.0, `b6763fb` | MIT, `external/Unity/LICENSE.txt` | Tests | no |

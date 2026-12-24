@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(parameter_estimation VERSION 0.1.0 LANGUAGES C CXX)
+project(theta_hat VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -138,6 +138,7 @@ while(PE_MATH_FONTS)
     pe_embed_file(${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/KaTeX_${file}.ttf pe_font_math_${id} ${font_dir}/font_math_${id}.c)
     list(APPEND math_font_sources ${font_dir}/font_math_${id}.c)
 endwhile()
+pe_embed_file(${CMAKE_CURRENT_SOURCE_DIR}/assets/logo/theta-hat.bmp pe_window_icon ${font_dir}/window_icon.c)
 
 # ---- engine: the session behind a few plain functions, for programs ----------
 add_library(pe_engine STATIC src/engine/json.c src/engine/engine.c)
@@ -211,7 +212,7 @@ if(PE_APP)
     endif()
     target_link_libraries(pe_imgui_window PUBLIC pe_imgui pe_sdl)
 
-    add_executable(parameter-estimation
+    add_executable(theta-hat
         src/main.c
         src/ui/app.c
         src/ui/data_pane.c
@@ -225,12 +226,20 @@ if(PE_APP)
         src/platform/files.c
         ${math_font_sources}
     )
-    target_link_libraries(parameter-estimation PRIVATE pe_plot pe_session pe_core pe_imgui_window pe_sdl)
-    pe_set_warnings(parameter-estimation)
+    target_link_libraries(theta-hat PRIVATE pe_plot pe_session pe_core pe_imgui_window pe_sdl)
+    pe_set_warnings(theta-hat)
+    target_compile_definitions(theta-hat PRIVATE PE_VERSION="${PROJECT_VERSION}")
+    if(NOT EMSCRIPTEN)
+        target_sources(theta-hat PRIVATE ${font_dir}/window_icon.c) # the web page has its own icon
+    endif()
     if(EMSCRIPTEN)
-        set(shell ${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html)
-        set_target_properties(parameter-estimation PROPERTIES SUFFIX ".html" LINK_DEPENDS ${shell})
-        target_link_options(parameter-estimation PRIVATE
+        set(shell ${CMAKE_CURRENT_BINARY_DIR}/generated/shell.html)
+        set(logo ${CMAKE_CURRENT_SOURCE_DIR}/assets/logo/theta-hat.svg)
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${logo})
+        file(READ ${logo} PE_LOGO)
+        configure_file(web/shell.html ${shell} @ONLY) # puts the logo into the page
+        set_target_properties(theta-hat PROPERTIES SUFFIX ".html" LINK_DEPENDS ${shell})
+        target_link_options(theta-hat PRIVATE
             -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1MB -sENVIRONMENT=web
             -sEXPORTED_FUNCTIONS=_main,_malloc,_free
             -sEXPORTED_RUNTIME_METHODS=UTF8ToString,HEAPU8

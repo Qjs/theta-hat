@@ -15,7 +15,7 @@ for (const [style, versionNegotiation, revision] of [['new', {mode: 'auto'}, '20
     await client.connect(new StdioClientTransport({command: process.execPath, args: [...confine([data]), path.join(MCP, 'server.mjs'), '--allow', data]}));
     try {
       assert.equal(client.getNegotiatedProtocolVersion(), revision);
-      assert.equal(client.getServerVersion().name, 'parameter-estimation');
+      assert.equal(client.getServerVersion().name, 'theta-hat');
       assert.match(client.getInstructions(), /warnings/);
       assert.equal((await client.listTools()).tools.length, 5);
       const call = (name, args) => client.callTool({name, arguments: args}); // checks results against outputSchema

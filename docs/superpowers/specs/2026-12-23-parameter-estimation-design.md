@@ -1,4 +1,4 @@
-# Parameter Estimation: design
+# Theta-hat: design
 
 Status: approved by Quincy, 2026-12-23, and section 8a with stage 1b (agent access), added afterwards from Quincy's question, on the same day with its plan. Items marked **(call)** were chosen by the author, not requested; correct any that are wrong.
 

@@ -11,3 +11,6 @@ extern const PeMathMeasure ui_math_measure;
 f32 ui_math_size(void);
 /* Draw a formula as the next item. */
 void ui_math(const PeMath *m);
+/* Draw the logo, a theta with a hat, as the next item. It is a square with this side, centred in a
+ * line of this height if that is more. */
+void ui_logo(f32 side, f32 line);
