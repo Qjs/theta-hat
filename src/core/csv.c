@@ -161,8 +161,7 @@ static size_t utf8_length(const u8 *s, size_t left) {
     return n;
 }
 
-/* Copy with \n line ends and "?" for bytes that are not UTF-8. */
-static char *clean_text(const u8 *s, size_t len, size_t *out_len) {
+char *pe_clean_text(const u8 *s, size_t len, size_t *out_len) {
     char *t = malloc(len + 1);
     if (!t) return NULL;
     size_t n = 0;
@@ -356,7 +355,7 @@ bool pe_csv_read(const void *bytes, size_t len, const char *file, const PeCsvOpt
     if (len >= 3 && !memcmp(s, "\xEF\xBB\xBF", 3)) s += 3, len -= 3;
 
     size_t n = 0;
-    char *text = clean_text(s, len, &n);
+    char *text = pe_clean_text(s, len, &n);
     if (!text) {
         FAIL("limits", 0, "There is not enough memory to read %s.", file);
         return false;

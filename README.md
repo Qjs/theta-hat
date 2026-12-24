@@ -55,6 +55,7 @@ Help in the app, also in [help/data-format.md](help/data-format.md) and [help/mo
 - Several fits of the same data side by side: AICc, a sentence on which one the data favour, and a histogram with the fitted distributions.
 - Standard errors and 80 to 99% intervals for parameters. Pointwise confidence bands for curves and sub-equations, and prediction bands for measurements.
 - A bootstrap by residuals, the fitted distribution, rows or whole runs: histograms of the refitted parameters, bias, standard errors and intervals beside those of the fit, and a sentence on whether they agree. It also gives confidence and prediction bands.
+- Project files (`.theta`): the model, data and settings as text, to continue or share. After opening, a new fit is compared with the saved estimates.
 - A plain statement when the data cannot determine a parameter, naming the parameters involved, and no intervals in that case.
 
 ## Limits
@@ -69,7 +70,7 @@ Help in the app, also in [help/data-format.md](help/data-format.md) and [help/mo
 - No parameter bounds are applied to the intervals, and none are shown for an estimate that sits on a bound.
 - Built for a desktop-size window. Needs a browser with WebGL 2 and WebAssembly exceptions; tested in Chromium and Firefox on Linux.
 
-Not supported yet: comparisons through MCP, custom likelihoods, counts (Poisson) and censored values, differential equations, project files. See [docs/BACKLOG.md](docs/BACKLOG.md).
+Not supported yet: comparisons through MCP, custom likelihoods, counts (Poisson) and censored values, differential equations. See [docs/BACKLOG.md](docs/BACKLOG.md).
 
 ## The original demo
 

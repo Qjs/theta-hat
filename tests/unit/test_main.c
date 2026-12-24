@@ -26,6 +26,7 @@ int main(void) {
     suite_math();
     suite_help();
     suite_import();
+    suite_project();
     suite_plotdata();
     suite_json();
     suite_engine();

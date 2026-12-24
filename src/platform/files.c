@@ -119,7 +119,7 @@ static void on_open(void *user, const char *const *paths, int filter) {
 }
 
 void pe_files_open(void) {
-    static const SDL_DialogFileFilter filters[] = {{"Data (CSV, TSV, text)", "csv;tsv;txt"}, {"All files", "*"}};
+    static const SDL_DialogFileFilter filters[] = {{"Projects and data", "theta;csv;tsv;txt"}, {"All files", "*"}};
     SDL_ShowOpenFileDialog(on_open, NULL, window, filters, 2, NULL, true);
 }
 
@@ -132,10 +132,10 @@ static void on_save(void *user, const char *const *paths, int filter) {
 }
 
 void pe_files_save(const char *name, const char *text) {
-    static const SDL_DialogFileFilter csv = {"CSV", "csv"}, txt = {"Text", "txt"};
+    static const SDL_DialogFileFilter csv = {"CSV", "csv"}, txt = {"Text", "txt"}, theta = {"Theta-hat project", "theta"};
     const char *dot = strrchr(name, '.');
     char *copy = SDL_strdup(text);
-    if (copy) SDL_ShowSaveFileDialog(on_save, copy, window, dot && !strcmp(dot, ".csv") ? &csv : &txt, 1, name);
+    if (copy) SDL_ShowSaveFileDialog(on_save, copy, window, dot && !strcmp(dot, ".csv") ? &csv : dot && !strcmp(dot, ".theta") ? &theta : &txt, 1, name);
 }
 
 static const char *get_clipboard(ImGuiContext *ctx) {

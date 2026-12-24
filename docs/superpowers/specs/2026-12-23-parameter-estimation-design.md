@@ -171,7 +171,7 @@ Checks happen at two points, because a file can be well formed and still not sui
 - Messages give file, line, column name and the offending text, for example `trial2.csv line 14, column y: "12.3.4" is not a number`. The first 20 are listed, with a total count.
 - A number must use the whole cell. `12abc` and hexadecimal are not numbers, and parsing does not depend on the computer's locale.
 - Cell text is only ever displayed as plain text, never run or used as a formula.
-- Project files get the same checks, plus a version check. Models inside them are recompiled from text.
+- Project files get the same checks, plus a version check. Models inside them are recompiled from text. As built: `src/project`, a text file in parts such as `[model]` and `[data]`; results are never opened as results, only compared with a new fit.
 
 ## 6. Fitting
 

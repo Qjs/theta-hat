@@ -47,7 +47,15 @@ struct PeSession {
     PeComparison compared;
     int compared_id;
     char compared_note[320];
+
+    PeBootOptions boot_options;
+    PeSavedEstimate *saved;
+    int nsaved;
+    char saved_note[400];
+    bool saved_differs;
 };
+
+static void compare_saved(PeSession *s);
 
 /* ---- parameters by name ------------------------------------------------------- */
 
@@ -123,9 +131,18 @@ static void forget_comparison(PeSession *s) {
     s->compared_note[0] = 0;
 }
 
+static void forget_saved(PeSession *s) {
+    free(s->saved);
+    s->saved = NULL;
+    s->nsaved = 0;
+    s->saved_note[0] = 0;
+    s->saved_differs = false;
+}
+
 /* The model, data or bounds changed: nothing computed before still holds. */
 static void invalidate(PeSession *s) {
     drop_result(s);
+    forget_saved(s);
     if (s->fit) {
         pe_fit_free(s->fit);
         s->fit = NULL;
@@ -198,6 +215,7 @@ PeSession *pe_session_new(void) {
     PeSession *s = calloc(1, sizeof *s);
     if (!s) return NULL;
     s->level = 0.95;
+    s->boot_options = (PeBootOptions){PE_BOOT_RESIDUAL, PE_BOOT_DEFAULT, 1};
     rebuild(s);
     return s;
 }
@@ -458,6 +476,13 @@ static void take_result(PeSession *s) {
     if (s->status == PE_FIT_CONVERGED || s->status == PE_FIT_RANK_DEFICIENT) build_stats(s);
     if (s->has_stats)
         s->compared_id = pe_compare_add(&s->compared, pe_session_text(s), &p, s->params, &s->stats, s->compared_note, sizeof s->compared_note);
+    compare_saved(s);
+}
+
+void pe_session_set_boot_options(PeSession *s, const PeBootOptions *o) {
+    s->boot_options = *o;
+    if (o->method == PE_BOOT_FITTED) s->boot_options.method = PE_BOOT_RESIDUAL;
+    if (!o->refits) s->boot_options.refits = PE_BOOT_DEFAULT;
 }
 
 bool pe_session_bootstrap(PeSession *s, const PeBootOptions *o) {
@@ -551,10 +576,85 @@ void pe_session_view(const PeSession *s, PeView *v) {
     v->boot_fits = s->boot_done ? s->boot : NULL;
     v->boot_warnings = &s->boot_warnings;
     v->boot_note = s->boot_note;
+    v->boot_options = s->boot_options;
+    v->saved = s->saved;
+    v->nsaved = s->nsaved;
+    v->saved_note = s->saved_note;
+    v->saved_differs = s->saved_differs;
 }
 
 void pe_session_break_tape(PeSession *s) {
     if (s->tape.nout) s->tape.out[0] = s->tape.out[0] ? s->tape.out[0] - 1 : 1;
+}
+
+/* ---- projects --------------------------------------------------------------------------- */
+
+const PeParamRow *pe_session_remembered(const PeSession *s, int i) { return i >= 0 && i < s->nkept ? &s->kept[i] : NULL; }
+
+bool pe_session_replace(PeSession *s, const char *text, PeTable *table, const PeParamRow *rows, int nrow,
+                        const PeSavedEstimate *saved, int nsaved) {
+    char *copy = malloc(strlen(text) + 1);
+    PeParamRow *kept = malloc((size_t)(nrow + 1) * sizeof *kept);
+    PeSavedEstimate *old = malloc((size_t)(nsaved + 1) * sizeof *old);
+    if (!copy || !kept || !old) {
+        free(copy);
+        free(kept);
+        free(old);
+        return false;
+    }
+    strcpy(copy, text);
+    if (nrow) memcpy(kept, rows, (size_t)nrow * sizeof *kept);
+    if (nsaved) memcpy(old, saved, (size_t)nsaved * sizeof *old);
+    free(s->text);
+    s->text = copy;
+    free(s->kept);
+    s->kept = kept;
+    s->nkept = nrow;
+    s->cap_kept = nrow + 1;
+    s->nrow = 0; /* these belong to the model that goes */
+    pe_table_free(&s->table);
+    s->table = *table;
+    memset(table, 0, sizeof *table);
+    forget_comparison(s);
+    rebuild(s);
+    s->started = false; /* a fit this cancelled was of other work */
+    s->note[0] = 0;
+    s->saved = old;
+    s->nsaved = nsaved;
+    if (nsaved) snprintf(s->saved_note, sizeof s->saved_note, "Fit to work out the results again. They are then compared with those saved in the project.");
+    return true;
+}
+
+/* Say whether the fit just finished agrees with the estimates of the project. */
+static void compare_saved(PeSession *s) {
+    if (!s->nsaved) return;
+    s->saved_differs = true;
+    if (!s->has_stats || !s->stats.intervals_ok) {
+        snprintf(s->saved_note, sizeof s->saved_note, "The project was saved with a fit to rely on, but this one is not.");
+        return;
+    }
+    const PeProblem p = problem(s);
+    const int n = pe_problem_nfree(&p);
+    int found = 0;
+    for (int i = 0; i < n; i++) {
+        int run;
+        const char *name = s->model.sym[s->model.param_sym[pe_problem_slot(&p, i, &run)]].name;
+        const char *in = run >= 0 ? s->data.run_names[run] : "";
+        for (int k = 0; k < s->nsaved; k++) {
+            const PeSavedEstimate *e = &s->saved[k];
+            if (strcmp(e->name, name) != 0 || strcmp(e->run, in) != 0) continue;
+            found++;
+            /* Another start or computer moves the last digits, never as much as this. */
+            if (fabs(s->params[i] - e->value) <= 0.01 * fabs(e->se) + 1e-6 * fabs(e->value)) break;
+            snprintf(s->saved_note, sizeof s->saved_note,
+                     "This fit differs from the one saved in the project: %s%s%s was %.6g and is now %.6g. It may have ended in another minimum.",
+                     name, *in ? " of run " : "", in, e->value, s->params[i]);
+            return;
+        }
+    }
+    s->saved_differs = found != n || n != s->nsaved;
+    snprintf(s->saved_note, sizeof s->saved_note, "%s",
+             s->saved_differs ? "The project was saved with results for other parameters." : "The results match the ones saved in the project.");
 }
 
 /* ---- examples --------------------------------------------------------------------------- */

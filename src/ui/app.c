@@ -1,5 +1,6 @@
 #include "ui/app.h"
 #include "platform/files.h"
+#include "project.h"
 #include "q_util.h"
 #include "session.h"
 #include "ui/data_pane.h"
@@ -12,13 +13,24 @@
 #include "ui/theme.h"
 
 #include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+
+static void read_project(const char *name, const void *bytes, size_t len);
 
 static PeSession *session;
 /* Shares given to the left column, the editor, the plots, and the data table within the rest. */
 static f32 split_x = 0.40f, split_left = 0.58f, split_right = 0.5f, split_data = 0.5f;
 static bool own_work;        /* the user changed something since an example was loaded */
 static int wanted_example = -1; /* waiting for the user to agree */
+static PeProject project;    /* read, and waiting for the user to agree */
+static bool project_waiting;
+static char project_file[128] = "project.theta";
+static char waiting_file[128];
+static PeDiags problems; /* why a project was not opened or saved */
+static const char *problems_title;
+static int save_in; /* frames until saving, so that a field being edited hands over its text first */
 
 bool pe_app_init(void) {
     session = pe_session_new();
@@ -26,6 +38,7 @@ bool pe_app_init(void) {
 }
 
 void pe_app_shutdown(void) {
+    pe_project_free(&project);
     pe_session_free(session);
     session = NULL;
 }
@@ -33,12 +46,15 @@ void pe_app_shutdown(void) {
 bool pe_app_busy(void) {
     PeView v;
     pe_session_view(session, &v);
-    return (v.started && v.fit_status == PE_FIT_RUNNING) || v.boot_running || pe_plots_busy();
+    return (v.started && v.fit_status == PE_FIT_RUNNING) || v.boot_running || pe_plots_busy() || save_in;
 }
 
 void pe_app_event(const SDL_Event *e) { pe_files_event(e); }
 
-void pe_app_file(const char *name, const void *bytes, size_t len) { pe_import_file(name, bytes, len); }
+void pe_app_file(const char *name, const void *bytes, size_t len) {
+    if (pe_project_name(name)) read_project(name, bytes, len);
+    else pe_import_file(name, bytes, len);
+}
 void pe_app_files_done(void) { pe_import_offer(); }
 void pe_app_pasted_text(const char *utf8) {
     if (pe_import_open() || !utf8[0]) return;
@@ -50,6 +66,7 @@ static void load_example(int i) {
     pe_session_load_example(session, i);
     pe_editor_reload(session);
     own_work = false;
+    strcpy(project_file, "project.theta");
 }
 
 void pe_app_example_items(void) {
@@ -57,27 +74,83 @@ void pe_app_example_items(void) {
         if (igMenuItem_Bool(pe_example_title(i), NULL, false, true)) wanted_example = i;
 }
 
+/* May the user's work be replaced? 1 for yes, -1 for no, 0 while the question is open. */
+static int agreed(const char *title) {
+    if (!own_work) return 1;
+    int answer = 0;
+    if (!igIsPopupOpen_Str(title, 0)) igOpenPopup_Str(title, 0);
+    if (!igBeginPopupModal(title, NULL, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) return 0;
+    igTextUnformatted("This replaces your model, data and start values.", NULL);
+    if (ui_primary_button("Replace")) answer = 1;
+    ui_same_line();
+    if (igButton("Keep my work", (ImVec2_c){0, 0}) || ui_escape()) answer = -1;
+    if (answer) igCloseCurrentPopup();
+    igEndPopup();
+    return answer;
+}
+
 static void confirm_example(void) {
     if (wanted_example < 0) return;
-    if (!own_work) {
-        load_example(wanted_example);
-        wanted_example = -1;
-        return;
+    const int answer = agreed("Load example");
+    if (answer > 0) load_example(wanted_example);
+    if (answer) wanted_example = -1;
+}
+
+/* ---- projects ---- */
+
+static void read_project(const char *name, const void *bytes, size_t len) {
+    pe_project_free(&project);
+    pe_diag_clear(&problems);
+    project_waiting = pe_project_read(&project, name, bytes, len, &problems);
+    if (project_waiting) snprintf(waiting_file, sizeof waiting_file, "%s", name);
+    else problems_title = "Project not opened";
+}
+
+static void confirm_project(void) {
+    const int answer = agreed("Open project");
+    if (!answer) return;
+    project_waiting = false;
+    if (answer > 0 && pe_project_open(&project, session)) {
+        strcpy(project_file, waiting_file);
+        pe_editor_reload(session);
+        own_work = false;
+    } else if (answer > 0) {
+        pe_diag_clear(&problems);
+        pe_diag_add(&problems, 0, 0, 0, "There is not enough memory to open this project.");
+        problems_title = "Project not opened";
     }
-    const char *title = "Load example";
-    if (!igIsPopupOpen_Str(title, 0)) igOpenPopup_Str(title, 0);
-    if (!igBeginPopupModal(title, NULL, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) return;
-    igTextUnformatted("This replaces your model, data and start values.", NULL);
-    if (ui_primary_button("Replace")) {
-        load_example(wanted_example);
-        wanted_example = -1;
+    pe_project_free(&project);
+}
+
+static void ask_to_save(void) {
+    if (!pe_editor_active()) igClearActiveID();
+    save_in = 2;
+}
+
+static void save_project(void) {
+    if (!save_in || --save_in) return;
+    pe_editor_flush(session);
+    pe_diag_clear(&problems);
+    char *text = pe_project_write(session, &problems);
+    if (text) pe_files_save(project_file, text);
+    else problems_title = "Project not saved";
+    free(text);
+}
+
+static void show_problems(void) {
+    if (!problems_title) return;
+    if (!igIsPopupOpen_Str(problems_title, 0)) igOpenPopup_Str(problems_title, 0);
+    igSetNextWindowSize((ImVec2_c){34 * igGetFontSize(), 0}, ImGuiCond_Always);
+    if (!igBeginPopupModal(problems_title, NULL, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings)) return;
+    pe_help_messages(&problems, UI_ERROR, NULL);
+    if (problems.total > problems.n) ui_text(UI_DIM, "There are more problems of this kind.");
+    ui_text(UI_DIM, "Your work here has not changed.");
+    /* Another project may have been read, or this one saved, while this was open. */
+    if (ui_primary_button("Close") || ui_escape() || !problems.total) {
+        problems_title = NULL;
         igCloseCurrentPopup();
     }
-    ui_same_line();
-    if (igButton("Keep my work", (ImVec2_c){0, 0}) || ui_escape()) {
-        wanted_example = -1;
-        igCloseCurrentPopup();
-    }
+    pe_help_draw(); /* inside, so that it can be used while this is open */
     igEndPopup();
 }
 
@@ -112,8 +185,9 @@ static void about_dialog(void) {
 static void menu(void) {
     if (!igBeginMainMenuBar()) return;
     ui_logo(igGetFrameHeight() - 6, igGetFrameHeight());
-    if (igBeginMenu("Data", true)) {
-        if (igMenuItem_Bool("Open data...", NULL, false, true)) pe_files_open();
+    if (igBeginMenu("File", true)) {
+        if (igMenuItem_Bool("Open project or data...", NULL, false, true)) pe_files_open();
+        if (igMenuItem_Bool("Save project", "Ctrl+S", false, true)) ask_to_save();
         igEndMenu();
     }
     if (igBeginMenu("Examples", true)) {
@@ -154,6 +228,7 @@ void pe_app_frame(void) {
     menu();
     about_dialog();
     if (igIsKeyChordPressed_InputFlags(ImGuiMod_Ctrl | ImGuiKey_Enter, ImGuiInputFlags_None, 0)) pe_status_fit(session);
+    if (igIsKeyChordPressed_InputFlags(ImGuiMod_Ctrl | ImGuiKey_S, ImGuiInputFlags_None, 0)) ask_to_save();
 
     const ImGuiViewport *vp = igGetMainViewport();
     igSetNextWindowPos(vp->WorkPos, ImGuiCond_Always, (ImVec2_c){0, 0});
@@ -194,7 +269,11 @@ void pe_app_frame(void) {
     splitter("split_data", (ImVec2_c){x, below + data}, (ImVec2_c){right, gap}, false, &split_data, rest, least * 0.7f);
     igPopStyleColor(1);
     igEnd();
-    confirm_example();
-    if (pe_import_draw(session)) own_work = true;
+    save_project();
+    /* One dialog at a time; the others wait. */
+    if (pe_import_open()) own_work = pe_import_draw(session) || own_work;
+    else if (problems_title) show_problems();
+    else if (project_waiting) confirm_project();
+    else confirm_example();
     pe_help_draw();
 }

@@ -42,6 +42,10 @@ typedef struct {
 bool pe_csv_read(const void *bytes, size_t len, const char *file, const PeCsvOptions *o, PeRawTable *out, PeDiags *d);
 void pe_raw_free(PeRawTable *t);
 
+/* A copy with \n line ends and "?" for bytes that are not UTF-8. It has room for a terminator after the
+ * *out_len bytes, but none is written. Caller frees; NULL without memory. */
+char *pe_clean_text(const u8 *s, size_t len, size_t *out_len);
+
 /* Kind and value of one cell's text. */
 PeCellKind pe_cell_parse(const char *text, bool decimal_comma, f64 *num);
 

@@ -120,6 +120,9 @@ static void underline(const PeDiags *d, UiColor c, ImVec2_c origin, ImVec2_c lo,
     ImDrawList_PopClipRect(dl);
 }
 
+static bool active;
+bool pe_editor_active(void) { return active; }
+
 bool pe_editor_draw(PeSession *s) {
     const ImGuiStyle *style = igGetStyle();
     igPushFont(ui_font_mono, 0);
@@ -141,6 +144,7 @@ bool pe_editor_draw(PeSession *s) {
     igPushStyleColor_Vec4(ImGuiCol_FrameBg, (ImVec4_c){0, 0, 0, 0});
     const bool changed = igInputTextMultiline("##model", text, sizeof text, size, ImGuiInputTextFlags_CallbackAlways, on_edit, NULL);
     igPopStyleColor(2);
+    active = igGetActiveID() == id;
     const bool hovered = igIsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
 
     /* The text lives in a child window of its own; follow its scrolling. */

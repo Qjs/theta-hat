@@ -325,11 +325,14 @@ static void sensitivity_tab(const PeView *v) {
 }
 
 static void bootstrap_tab(PeSession *s, PeView *v) {
-    static int method, amount = 1, seed = 1;
+    PeBootOptions o = v->boot_options;
+    int method = (int)o.method, amount = 1, seed = (int)o.seed;
     const bool fitted = v->model->objective != PE_LEAST_SQUARES; /* the objective names a distribution to draw from */
     const char *const methods[] = {fitted ? "Fitted distribution" : "Residuals", "Rows", "Whole runs"};
     static const char *const amounts[] = {"500", "2,000", "10,000"};
     static const int refits[] = {500, 2000, 10000};
+    for (int i = 0; i < ARRAY_LEN(refits); i++)
+        if (refits[i] == o.refits) amount = i;
     if (!v->params || !v->stats || !v->stats->intervals_ok) {
         ui_text(UI_DIM, !v->params ? "Fit the model first. The bootstrap then refits many data sets drawn from yours, to check the intervals."
                                    : "The bootstrap needs a fit with standard errors. See the message under Status.");
@@ -357,9 +360,12 @@ static void bootstrap_tab(PeSession *s, PeView *v) {
     igSetNextItemWidth(igGetFontSize() * 4);
     if (igInputInt("##seed", &seed, 0, 0, 0)) seed = MAX(seed, 0);
     igSetItemTooltip("%s", "The same seed draws the same data sets again.");
+    o = (PeBootOptions){(PeBootMethod)method, refits[amount], (u64)seed};
+    pe_session_set_boot_options(s, &o);
     igSameLine(0, 16);
     if (ui_primary_button("Bootstrap")) {
-        pe_session_bootstrap(s, &(PeBootOptions){!method && fitted ? PE_BOOT_FITTED : (PeBootMethod)method, refits[amount], (u64)seed});
+        if (!method && fitted) o.method = PE_BOOT_FITTED;
+        pe_session_bootstrap(s, &o);
         pe_session_view(s, v);
     }
     if (v->boot_note[0]) ui_text(UI_WARN, v->boot_note);

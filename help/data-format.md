@@ -167,3 +167,21 @@ monday,2,3.9
 tuesday,1,2.4
 tuesday,2,4.3
 ```
+
+## Project files
+
+File, Save project (Ctrl+S) writes your work to one file ending in .theta. In the browser it goes to your downloads, and nothing is kept in the browser itself. Open it from the File menu or drop it on the window. It replaces the model, data and start values you have open, after asking.
+
+A project holds:
+
+- the model, as you typed it
+- the data table
+- start values and bounds
+- the interval level, and the bootstrap's way of drawing, refits and seed
+- the estimates and standard errors of the last fit, if it had intervals
+
+Fits are not opened as results. Press Fit to work them out again. The app then says whether they match the ones in the file. Fits in the Compare tab and bootstrap results are not saved; the same seed gives the same bootstrap again.
+
+The file is plain text, and you can change it in a text editor. The data are written with decimal points and commas between columns, whatever the original file used. The table no longer says which file and line a row came from, so messages count its rows instead.
+
+If a file is damaged, incomplete or from a newer version, the app says so and your work stays as it was. A project can be up to 8 MB.

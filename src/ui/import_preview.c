@@ -23,7 +23,7 @@ void pe_import_offer(void) {
     offered = stale = true;
 }
 
-bool pe_import_open(void) { return is_open; }
+bool pe_import_open(void) { return is_open || offered; }
 
 /* Would this cell stop the model from using the column? */
 static bool cell_is_bad(const PeModel *m, const char *column, PeCellKind kind) {

@@ -46,6 +46,23 @@ void pe_session_cancel(PeSession *s); /* the bootstrap when one is running, or e
  * advances it. False: see the view's boot_note. */
 bool pe_session_bootstrap(PeSession *s, const PeBootOptions *o);
 
+/* What the next bootstrap will use. PE_BOOT_RESIDUAL stands for the way that suits the objective. */
+void pe_session_set_boot_options(PeSession *s, const PeBootOptions *o);
+
+/* An estimate from an earlier session, only to compare a new fit with. run is empty unless the
+ * parameter differs by run. */
+typedef struct {
+    char name[PE_NAME_CAP], run[PE_NAME_CAP];
+    f64 value, se;
+} PeSavedEstimate;
+/* Replace everything: the model text, the table, which is taken over and left empty, start values and
+ * bounds by name, and saved estimates. False without memory: then nothing changes. */
+bool pe_session_replace(PeSession *s, const char *text, PeTable *table, const PeParamRow *rows, int nrow,
+                        const PeSavedEstimate *saved, int nsaved);
+/* Start values and bounds remembered by name, of parameters that left the model or are still in it. The
+ * rows from pe_session_param are newer. NULL past the end. */
+const PeParamRow *pe_session_remembered(const PeSession *s, int i);
+
 /* Every sound fit joins the comparison by itself. Any change to the data empties it. */
 void pe_session_compare_remove(PeSession *s, int i); /* by position; a negative i removes all */
 
@@ -77,6 +94,11 @@ typedef struct {
     const PeComparison *compared;   /* sound fits of these data, also of earlier models; never NULL */
     int compared_id;                /* the current fit's id in it, or -1 */
     const char *compared_note;      /* why the current fit is not in it; may be empty */
+    PeBootOptions boot_options;     /* for the next bootstrap */
+    const PeSavedEstimate *saved;   /* of the project opened, until the model, data or bounds change */
+    int nsaved;
+    const char *saved_note;         /* whether a new fit agrees with them, in words; may be empty */
+    bool saved_differs;
 } PeView;
 void pe_session_view(const PeSession *s, PeView *v);
 

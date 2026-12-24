@@ -64,6 +64,7 @@ static void outcome(const PeView *v) {
         ui_text(good ? UI_OK : neutral ? UI_DIM : v->params ? UI_WARN : UI_ERROR, v->note);
     }
     pe_help_messages(v->warnings, UI_WARN, NULL);
+    if (v->saved_note[0]) ui_text(v->saved_differs ? UI_WARN : UI_DIM, v->saved_note);
     if (!v->params) return;
     char line[200];
     const bool likely = v->model->objective != PE_LEAST_SQUARES; /* its scatter is among the results */

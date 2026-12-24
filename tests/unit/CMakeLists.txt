@@ -22,6 +22,7 @@ add_executable(pe_tests
     test_math.c
     test_help.c
     test_import.c
+    test_project.c
     test_plotdata.c
     test_json.c
     test_engine.c

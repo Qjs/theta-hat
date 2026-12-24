@@ -39,7 +39,9 @@ Known gaps, found in review and not yet fixed:
 
 Done: residual, row (case) and whole-run resampling in `src/core/bootstrap`, run between frames with progress and cancel; histograms and a comparison with the intervals of the fit; coverage simulations (`ctest -L slow`). Every refit has its own random numbers, so the result does not depend on how the work is divided. Confidence and prediction bands for curves and sub-equations from the same refits, worked out between frames; bootstraps through the MCP tools `fit_model`, `predict` and `plot`.
 
-Still to do: background workers without shared memory, project files.
+Project files in `src/project`: one `.theta` text file with the model, data, start values and settings, read strictly and opened only as a whole; a new fit is compared with the saved estimates.
+
+Still to do: background workers without shared memory. Later, if wanted: recovery after a reload, and project files through MCP.
 
 *Done when* coverage tests pass, results match for one and several workers, and the interface stays responsive.
 
