@@ -151,7 +151,11 @@ bool pe_editor_key(f32 x, f32 y, bool type) {
     if (type) ImGuiIO_AddInputCharacter(igGetIO_Nil(), (u32)KEYS[(int)((x - keys_at.x) / keys_size.x * (f32)strlen(KEYS))]);
     return true;
 }
-void pe_editor_hidden(void) { active = false, keys_size.x = 0; }
+void pe_editor_hidden(PeSession *s) {
+    pe_editor_flush(s); /* the last letters may not have been checked yet */
+    active = false;
+    keys_size.x = 0;
+}
 
 bool pe_editor_draw(PeSession *s) {
     const ImGuiStyle *style = igGetStyle();

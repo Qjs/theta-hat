@@ -293,7 +293,7 @@ static void small_layout(void) {
     const bool tabs = !(typing && room.y < 480); /* the phone's keyboard leaves little room */
     const bool fit = tabs || room.y > 230; /* sideways, it leaves only a few lines */
     const f32 bar = wide || !tabs ? line : 2 * line + gap, high = fit ? room.y - bar - gap : room.y;
-    if (front != PE_PANE_MODEL) pe_editor_hidden();
+    if (front != PE_PANE_MODEL) pe_editor_hidden(session);
     switch (front) {
     case PE_PANE_DATA:
         if (ui_pane_begin("Data", room.x, high) && pe_data_pane_draw(session)) own_work = true;

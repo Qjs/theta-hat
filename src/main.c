@@ -166,6 +166,7 @@ EMSCRIPTEN_KEEPALIVE void pe_web_keyboard_gone(void) {
     for (int i = 0; i < 2; i++) draw(); /* the last letters first */
     keyboard = false;
     igClearActiveID();
+    for (int i = 0; i < 2; i++) draw(); /* until text is no longer wanted, or the keyboard would be asked for again */
     draw_until = SDL_GetTicks() + SETTLE_MS;
 }
 

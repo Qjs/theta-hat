@@ -12,4 +12,4 @@ void pe_editor_jump(int line, int col);    /* focus and place the caret; both co
 
 /* The row of signs above a phone's keyboard. Is x, y on one? If so, type types it. */
 bool pe_editor_key(f32 x, f32 y, bool type);
-void pe_editor_hidden(void); /* the editor is not drawn now */
+void pe_editor_hidden(PeSession *s); /* the editor is not drawn now */

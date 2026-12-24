@@ -14,9 +14,10 @@
     #message { flex-direction: column; gap: 1em; }
     #message svg { width: 72px; height: 72px; }
     #files { display: none; }
-    /* Only there to call up a phone's keyboard. Below 16px, iPhones would zoom in on it. */
-    #typed { position: fixed; left: 0; top: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; font-size: 16px;
-             resize: none; pointer-events: none; }
+    /* Invisible, over the app on phones: they open their keyboard only for a tap on a real text field.
+       Below 16px, iPhones would zoom in on it. The low lines keep its caret at the top. */
+    #typed { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; height: 100dvh; margin: 0; padding: 0; border: 0;
+             opacity: 0; font-size: 16px; line-height: 1px; resize: none; overflow: hidden; touch-action: none; pointer-events: none; }
     @media (prefers-color-scheme: dark) { html, body { background: #1b1e23; color: #e4e8ed; } }
   </style>
 </head>
@@ -24,7 +25,7 @@
   <canvas id="canvas" tabindex="-1"></canvas>
   <div id="message">@PE_LOGO@<span>Loading Theta-hat…</span></div>
   <input type="file" id="files" multiple accept=".theta,.csv,.tsv,.txt">
-  <textarea id="typed" tabindex="-1" aria-hidden="true" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea>
+  <textarea id="typed" tabindex="-1" aria-label="Text being edited" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea>
   <script>
     // SDL's web port has no file dialog and no access to the real clipboard, so this script hands
     // chosen, dropped and pasted text to the app, and copies and saves for it. Nothing is sent anywhere.
@@ -85,31 +86,65 @@
     });
 
     // ---- phones ----
-    // SDL's web port cannot call up a phone's keyboard. A hidden text field does, and what changes in
-    // it is passed on. It starts with some lines, so that there is always something to delete.
-    var typed = document.getElementById('typed'), START = '\n'.repeat(40), before = '', expected = false;
+    // SDL's web port cannot call up a phone's keyboard, and iPhones refuse when a script asks. So an
+    // invisible text field lies over the app and takes the taps. They are passed on to the app, and only
+    // if it then wants text is the tap left to the browser, which opens the keyboard. What changes in the
+    // field is passed on too. It starts with some lines, so that there is always something to delete.
+    var typed = document.getElementById('typed'), START = '\n'.repeat(40), before = '', expected = false, touching = false;
     function startTyping() {
       typed.value = before = START;
       typed.setSelectionRange(START.length, START.length);
     }
     function peKeyboard(show) {
+      if (show && touching) return; // decided when the finger leaves
       expected = true; // so that the blur below is not taken for the user's
       if (!show) typed.blur();
-      else if (document.activeElement !== typed) {
-        startTyping();
-        typed.focus({ preventScroll: true });
-      }
+      else if (document.activeElement !== typed) typed.focus({ preventScroll: true });
       expected = false;
     }
-    window.addEventListener('touchend', function (e) {
-      if (e.target !== Module.canvas || !Module._pe_web_touched) return;
-      var show = Module._pe_web_touched();
-      // Android can hide the keyboard and keep the focus; only a new focus brings it back.
-      var hidden = window.visualViewport && visualViewport.height > window.innerHeight * 0.85;
-      if (show && hidden && document.activeElement === typed) peKeyboard(false);
-      peKeyboard(!!show);
-      if (show) startTyping(); // the caret may be elsewhere now
+    // A mouse goes straight to the app, a finger to the field.
+    function cover(on) { typed.style.pointerEvents = on ? 'auto' : 'none'; }
+    cover(window.matchMedia('(pointer: coarse)').matches);
+    window.addEventListener('pointermove', function (e) { if (e.pointerType === 'mouse') cover(false); }, true);
+    window.addEventListener('touchstart', function () { cover(true); }, true);
+
+    var began = 0, fromX = 0, fromY = 0, moved = false;
+    function passOn(e) {
+      var copy = function (list) {
+        return Array.from(list, function (t) {
+          return new Touch({ identifier: t.identifier, target: Module.canvas, clientX: t.clientX, clientY: t.clientY,
+                             pageX: t.pageX, pageY: t.pageY, screenX: t.screenX, screenY: t.screenY });
+        });
+      };
+      Module.canvas.dispatchEvent(new TouchEvent(e.type, { bubbles: true, cancelable: true, touches: copy(e.touches),
+        targetTouches: copy(e.targetTouches), changedTouches: copy(e.changedTouches) }));
+    }
+    ['touchstart', 'touchmove', 'touchend', 'touchcancel'].forEach(function (kind) {
+      typed.addEventListener(kind, function (e) {
+        var t = e.changedTouches[0];
+        touching = e.touches.length > 0;
+        if (kind === 'touchstart' && e.touches.length === 1) { began = e.timeStamp; fromX = t.clientX; fromY = t.clientY; moved = false; }
+        if (e.touches.length > 1 || Math.hypot(t.clientX - fromX, t.clientY - fromY) > 9) moved = true;
+        if (kind === 'touchmove' && moved && e.cancelable) e.preventDefault(); // or the page would move
+        passOn(e);
+        if (kind === 'touchend') lifted(e, true);
+      }, { passive: false });
     });
+    Module.canvas.addEventListener('touchend', function (e) { if (e.isTrusted) lifted(e, false); });
+    function lifted(e, onField) {
+      if (!Module._pe_web_touched) return;
+      var show = Module._pe_web_touched(), has = document.activeElement === typed;
+      // Android can hide the keyboard and keep the focus. Then too a tap on the field brings it back.
+      var up = has && window.visualViewport && visualViewport.height < window.innerHeight * 0.85;
+      var tap = show && onField && !moved && !up; // the browser's turn
+      if (tap && e.timeStamp - began < 400) return;
+      if (!tap && e.cancelable) e.preventDefault(); // after a slow tap a browser may do nothing, so ask as well
+      if (!!show !== has) peKeyboard(!!show);
+      if (show) startTyping(); // the caret may be elsewhere now
+    }
+    // A tap also puts the field's own caret where the finger was. Letters must be added at the end.
+    ['focus', 'click'].forEach(function (kind) { typed.addEventListener(kind, startTyping); });
+    typed.addEventListener('contextmenu', function (e) { e.preventDefault(); });
     typed.addEventListener('blur', function () { if (!expected && Module._pe_web_keyboard_gone) Module._pe_web_keyboard_gone(); });
     typed.addEventListener('input', function (e) {
       var now = Array.from(typed.value), old = Array.from(before), same = 0;
@@ -129,8 +164,10 @@
     function fitScreen() {
       var v = window.visualViewport;
       if (!v || Math.abs(v.scale - 1) > 0.01) return;
-      Module.canvas.style.height = v.height + 'px';
-      Module.canvas.style.top = v.offsetTop + 'px';
+      [Module.canvas, typed].forEach(function (it) {
+        it.style.height = v.height + 'px';
+        it.style.top = v.offsetTop + 'px';
+      });
     }
     if (window.visualViewport) {
       fitScreen();
