@@ -109,7 +109,7 @@ The full guides are [Model language](help/model-language.md) and [Data format](h
 - With weights by column and 15 rows, 95% intervals held the truth in 94 to 95% of simulated cases. With fewer rows they are likely to be somewhat too short.
 - AICc compares only the fits you made, for the same measurements.
 - No parameter bounds are applied to the intervals, and none are shown for an estimate that sits on a bound.
-- Built for a desktop-size window. Needs a browser with WebGL 2 and WebAssembly exceptions; tested in Chromium and Firefox on Linux.
+- On a phone or a small window the app shows one pane at a time, with buttons at the bottom to change it. Phones were tested in an emulator only, not on real devices. Needs a browser with WebGL 2 and WebAssembly exceptions; tested in Chromium and Firefox on Linux.
 
 Not supported yet: comparisons through MCP, custom likelihoods, counts (Poisson), differential equations. See [docs/BACKLOG.md](docs/BACKLOG.md).
 

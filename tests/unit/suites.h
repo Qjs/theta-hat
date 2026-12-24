@@ -28,3 +28,4 @@ void suite_json(void);
 void suite_engine(void);
 void suite_raster(void);
 void suite_image(void);
+void suite_touch(void);

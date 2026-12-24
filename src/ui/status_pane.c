@@ -1,4 +1,5 @@
 #include "ui/status_pane.h"
+#include "ui/app.h"
 #include "report.h"
 #include "ui/data_pane.h"
 #include "ui/editor.h"
@@ -35,6 +36,25 @@ static void names(const PeModel *m, const char *title, PeRole role, PeRole also,
     if (count) ui_text(UI_DIM, line);
 }
 
+static UiColor outcome_color(const PeView *v) {
+    if (v->params) return v->fit_status == PE_FIT_CONVERGED ? UI_OK : UI_WARN;
+    return v->started && v->fit_status == PE_FIT_CANCELLED ? UI_DIM : UI_ERROR;
+}
+
+/* As much as fits on the line. A tap shows the rest, which stands below the model. */
+static void short_text(UiColor c, const char *text) {
+    char line[160];
+    const f32 room = igGetContentRegionAvail().x;
+    snprintf(line, sizeof line, "%s", text);
+    for (size_t n = strlen(line); n && igCalcTextSize(line, NULL, false, -1).x > room;) {
+        while (n && line[n - 1] != ' ') n--;
+        while (n && line[n - 1] == ' ') n--;
+        snprintf(line + n, sizeof line - n, " ...");
+    }
+    ui_text(c, line);
+    if (igIsItemClicked(ImGuiMouseButton_Left)) pe_app_show(PE_PANE_MODEL);
+}
+
 static void fit_line(PeSession *s, const PeView *v) {
     if (v->started && v->fit_status == PE_FIT_RUNNING) {
         if (igButton("Cancel", (ImVec2_c){0, 0})) {
@@ -55,15 +75,19 @@ static void fit_line(PeSession *s, const PeView *v) {
     igEndDisabled();
     ui_same_line();
     igAlignTextToFramePadding();
-    ui_text(UI_DIM, ready ? "Ctrl+Enter" : why);
+    if (!ui_compact()) ui_text(UI_DIM, ready ? "Ctrl+Enter" : why);
+    else if (v->note[0]) short_text(outcome_color(v), v->note);
+    else short_text(UI_DIM, ready ? "Ready to fit." : why);
+}
+
+void pe_status_fit_line(PeSession *s) {
+    PeView v;
+    pe_session_view(s, &v);
+    fit_line(s, &v);
 }
 
 static void outcome(const PeView *v) {
-    if (v->note[0]) {
-        const bool good = v->params && v->fit_status == PE_FIT_CONVERGED;
-        const bool neutral = v->started && v->fit_status == PE_FIT_CANCELLED;
-        ui_text(good ? UI_OK : neutral ? UI_DIM : v->params ? UI_WARN : UI_ERROR, v->note);
-    }
+    if (v->note[0]) ui_text(outcome_color(v), v->note);
     pe_help_messages(v->warnings, UI_WARN, NULL);
     if (v->saved_note[0]) ui_text(v->saved_differs ? UI_WARN : UI_DIM, v->saved_note);
     if (!v->params) return;
@@ -93,10 +117,12 @@ static void outcome(const PeView *v) {
 void pe_status_pane_draw(PeSession *s) {
     PeView v;
     pe_session_view(s, &v);
-    fit_line(s, &v);
-    pe_session_view(s, &v); /* the buttons may have changed it */
+    if (!ui_compact()) { /* where the bottom of the window has it */
+        fit_line(s, &v);
+        pe_session_view(s, &v); /* the buttons may have changed it */
+    }
     outcome(&v);
-    igSeparator();
+    if (!ui_compact() || v.note[0] || v.params) igSeparator();
     if (v.model) {
         ui_text(UI_OK, "The model is valid.");
         model_messages(v.hints, UI_WARN);

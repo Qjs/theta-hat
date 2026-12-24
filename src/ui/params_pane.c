@@ -64,7 +64,7 @@ static void results_report(const PeView *v) {
     const int n = pe_problem_nfree(&p);
     const bool sound = v->stats && v->stats->intervals_ok;
     const int columns = v->boot ? COLUMNS : sound ? 3 : 2;
-    const f32 gap = (v->boot ? 1.4f : 2) * igGetFontSize();
+    const f32 gap = (v->boot ? 1.4f : ui_compact() ? 1 : 2) * igGetFontSize();
     char level[40], again[40];
     snprintf(level, sizeof level, v->boot ? "%g%% CI" : "%g%% CI (lower, upper)", v->level * 100);
     snprintf(again, sizeof again, "%g%% CI", v->level * 100);
@@ -164,19 +164,20 @@ static bool starts_tab(PeSession *s) {
     bool changed = false, bounds = false;
     if (refused[0]) ui_text(UI_ERROR, refused);
     const f32 room = igGetContentRegionAvail().y, em = igGetFontSize();
-    if (!igBeginTable("parameters", 4, ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY,
+    const bool compact = ui_compact(); /* then the columns share the width */
+    if (!igBeginTable("parameters", 4, ImGuiTableFlags_BordersInnerH | (compact ? 0 : ImGuiTableFlags_ScrollX) | ImGuiTableFlags_ScrollY,
                       (ImVec2_c){0, MAX(room, 80)}, 0))
         return changed;
     static const char *const titles[] = {"Parameter", "Start", "Lower bound", "Upper bound"};
     static const f32 widths[] = {8, 7, 7, 7};
-    for (int c = 0; c < 4; c++) igTableSetupColumn(titles[c], ImGuiTableColumnFlags_WidthFixed, widths[c] * em, 0);
-    igTableSetupScrollFreeze(1, 1);
+    for (int c = 0; c < 4; c++) igTableSetupColumn(titles[c], compact ? ImGuiTableColumnFlags_WidthStretch : ImGuiTableColumnFlags_WidthFixed, compact ? 1 : widths[c] * em, 0);
+    igTableSetupScrollFreeze(compact ? 0 : 1, 1);
     igTableNextRow(ImGuiTableRowFlags_Headers, 0);
     for (int c = 0; c < 4; c++)
         if (igTableSetColumnIndex(c)) igTextUnformatted(titles[c], NULL);
     igPushStyleColor_Vec4(ImGuiCol_FrameBg, (ImVec4_c){0, 0, 0, 0});
     igPushStyleVar_Float(ImGuiStyleVar_FrameBorderSize, 0);
-    igPushStyleVar_Vec2(ImGuiStyleVar_FramePadding, (ImVec2_c){2, 2});
+    igPushStyleVar_Vec2(ImGuiStyleVar_FramePadding, ui_cell_padding());
     for (int k = 0; k < pe_session_nparam(s); k++) {
         PeParamRow *row = pe_session_param(s, k);
         igPushID_Int(k);
@@ -185,7 +186,7 @@ static bool starts_tab(PeSession *s) {
             igAlignTextToFramePadding();
             igTextUnformatted(row->name, NULL);
             if (row->per_run) {
-                ui_same_line();
+                if (!compact) ui_same_line();
                 igTextColored(ui_color(UI_DIM), "per run");
             }
         }

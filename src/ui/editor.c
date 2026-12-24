@@ -1,6 +1,8 @@
 #include "ui/editor.h"
 #include "core/highlight.h"
 #include "q_util.h"
+#include "ui/app.h"
+#include "ui/fingers.h"
 #include "ui/theme.h"
 
 #include <SDL3/SDL_timer.h>
@@ -38,6 +40,7 @@ void pe_editor_jump(int line, int col) {
     const int len = (int)strcspn(p, "\n");
     jump_to = (int)(p - text) + (col > len ? len : col > 0 ? col - 1 : 0);
     focus_next = true;
+    pe_app_show(PE_PANE_MODEL);
 }
 
 static int on_edit(ImGuiInputTextCallbackData *d) {
@@ -123,12 +126,43 @@ static void underline(const PeDiags *d, UiColor c, ImVec2_c origin, ImVec2_c lo,
 static bool active;
 bool pe_editor_active(void) { return active; }
 
+/* Signs that take several taps to reach on a phone's own keyboard. They are drawn, not widgets,
+ * because a widget would take the keyboard away from the text. */
+static const char KEYS[] = "=+-*/^()_.";
+static ImVec2_c keys_at, keys_size; /* empty while they are not shown */
+
+static void draw_keys(ImVec2_c at, ImVec2_c size) {
+    ImDrawList *dl = igGetWindowDrawList();
+    const int n = (int)strlen(KEYS);
+    const f32 each = size.x / (f32)n;
+    keys_at = at;
+    keys_size = size;
+    for (int i = 0; i < n; i++) {
+        const ImVec2_c a = {at.x + (f32)i * each + 1.5f, at.y}, b = {a.x + each - 3, at.y + size.y};
+        const f32 w = width_of(KEYS + i, KEYS + i + 1);
+        ImDrawList_AddRectFilled(dl, a, b, ui_color32(UI_FIELD), 4, 0);
+        ImDrawList_AddRect(dl, a, b, ui_color32(UI_LINE), 4, 1, 0);
+        ImDrawList_AddText_Vec2(dl, (ImVec2_c){(a.x + b.x - w) / 2, (a.y + b.y - igGetFontSize()) / 2}, ui_color32(UI_TEXT), KEYS + i, KEYS + i + 1);
+    }
+}
+
+bool pe_editor_key(f32 x, f32 y, bool type) {
+    if (keys_size.x <= 0 || x < keys_at.x || x >= keys_at.x + keys_size.x || y < keys_at.y || y > keys_at.y + keys_size.y) return false;
+    if (type) ImGuiIO_AddInputCharacter(igGetIO_Nil(), (u32)KEYS[(int)((x - keys_at.x) / keys_size.x * (f32)strlen(KEYS))]);
+    return true;
+}
+void pe_editor_hidden(void) { active = false, keys_size.x = 0; }
+
 bool pe_editor_draw(PeSession *s) {
     const ImGuiStyle *style = igGetStyle();
     igPushFont(ui_font_mono, 0);
-    const f32 gutter = width_of("0000", (const char *)NULL) + 14;
+    const f32 gutter = width_of(ui_compact() ? "00" : "0000", (const char *)NULL) + 14;
     const ImVec2_c at = igGetCursorScreenPos(), room = igGetContentRegionAvail();
-    const ImVec2_c size = {room.x - gutter, MAX(room.y, 60)};
+    const bool keys = active && ui_compact() && pe_fingers_used();
+    const f32 row = keys ? igGetFrameHeight() + 6 : 0;
+    const ImVec2_c size = {room.x - gutter, MAX(room.y - row, 60)};
+    if (keys) draw_keys((ImVec2_c){at.x, at.y + size.y + 6}, (ImVec2_c){room.x, row - 6});
+    else keys_size.x = 0;
     const ImVec2_c a = {at.x + gutter, at.y}, b = {a.x + size.x, a.y + size.y};
     ImDrawList_AddRectFilled(igGetWindowDrawList(), at, b, ui_color32(UI_FIELD), style->FrameRounding, 0);
 

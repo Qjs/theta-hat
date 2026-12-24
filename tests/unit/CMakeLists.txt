@@ -30,6 +30,7 @@ add_executable(pe_tests
     test_engine.c
     test_raster.c
     test_image.c
+    test_touch.c
 )
 target_include_directories(pe_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(pe_tests PRIVATE pe_engine pe_plot pe_session pe_core pe_sym unity::framework)

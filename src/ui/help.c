@@ -94,12 +94,17 @@ void pe_help_draw(void) {
     drawn_frame = igGetFrameCount();
     const ImGuiViewport *vp = igGetMainViewport();
     const f32 w = vp->WorkSize.x < 700 ? vp->WorkSize.x : 620, h = vp->WorkSize.y * 0.8f;
-    igSetNextWindowPos((ImVec2_c){vp->WorkPos.x + vp->WorkSize.x - w - 24, vp->WorkPos.y + 24}, ImGuiCond_FirstUseEver, (ImVec2_c){0, 0});
-    igSetNextWindowSize((ImVec2_c){w, h}, ImGuiCond_FirstUseEver);
+    if (ui_compact()) {
+        igSetNextWindowPos(vp->WorkPos, ImGuiCond_Always, (ImVec2_c){0, 0});
+        igSetNextWindowSize(vp->WorkSize, ImGuiCond_Always);
+    } else {
+        igSetNextWindowPos((ImVec2_c){vp->WorkPos.x + vp->WorkSize.x - w - 24, vp->WorkPos.y + 24}, ImGuiCond_FirstUseEver, (ImVec2_c){0, 0});
+        igSetNextWindowSize((ImVec2_c){w, h}, ImGuiCond_FirstUseEver);
+    }
     if (raise) igSetNextWindowFocus();
     raise = false;
     igPushStyleVar_Float(ImGuiStyleVar_WindowBorderSize, 1);
-    if (igBegin("Help", &open_now, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings) && igBeginTabBar("pages", 0)) {
+    if (igBegin("Help", &open_now, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings | (ui_compact() ? ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove : 0)) && igBeginTabBar("pages", 0)) {
         for (int p = 0; p < NPAGES; p++) {
             if (!igBeginTabItem(PAGES[p].title, NULL, select_page == p ? ImGuiTabItemFlags_SetSelected : 0)) continue;
             if (igBeginChild_Str("text", (ImVec2_c){0, 0}, 0, 0)) page((const char *)PAGES[p].text);

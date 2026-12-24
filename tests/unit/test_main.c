@@ -34,5 +34,6 @@ int main(void) {
     suite_engine();
     suite_raster();
     suite_image();
+    suite_touch();
     return UNITY_END();
 }

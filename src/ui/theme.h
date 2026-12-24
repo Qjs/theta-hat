@@ -19,6 +19,9 @@ ImVec4_c ui_series_color(int i); /* neighbours are distinct for colour-blind rea
 void ui_theme_init(f32 scale);
 void ui_theme_set(bool dark);
 bool ui_theme_is_dark(void);
+/* Larger text and targets for fingers. Takes effect with the next frame. */
+void ui_theme_compact(bool on);
+bool ui_compact(void);
 
 extern ImFont *ui_font_body, *ui_font_title, *ui_font_mono;
 
@@ -36,3 +39,11 @@ bool ui_escape(void);
 bool ui_pane_begin(const char *title, f32 width, f32 height);
 void ui_pane_end(void);
 void ui_same_line(void);
+/* Stay on this line if width more pixels fit, gap away from the last item, or else begin a new one. */
+void ui_flow(f32 width, f32 gap);
+/* The same for a button with this label. */
+void ui_flow_button(const char *label);
+/* A width in letters, but never more than the window has. */
+f32 ui_fit_width(f32 letters);
+/* Space around the text of a table cell that can be edited. */
+ImVec2_c ui_cell_padding(void);

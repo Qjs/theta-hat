@@ -106,15 +106,16 @@ void pe_refits_draw(const PeView *v) {
     char limits[80];
     snprintf(limits, sizeof limits, "Refits and their %g%% limits", v->level * 100);
     key(ui_series_color(0), limits);
-    igSameLine(0, 16);
+    ui_flow(12 * igGetFontSize(), 16);
     key(ui_series_color(1), "Spread the fit assumes");
-    igSameLine(0, 16);
+    ui_flow(6 * igGetFontSize(), 16);
     key(ui_color(UI_TEXT), "Estimate");
-    if (!igBeginChild_Str("histograms", (ImVec2_c){0, 0}, 0, 0)) {
+    const bool own = !ui_compact(); /* a small pane scrolls as a whole */
+    if (own && !igBeginChild_Str("histograms", (ImVec2_c){0, 0}, 0, 0)) {
         igEndChild();
         return;
     }
-    const int n = v->boot->nfree, columns = MIN(n, 3), rows = (n + columns - 1) / columns;
+    const int n = v->boot->nfree, columns = MIN(n, own ? 3 : igGetContentRegionAvail().x > 560 ? 3 : 2), rows = (n + columns - 1) / columns;
     const ImVec2_c space = igGetStyle()->ItemSpacing;
     const f32 width = floorf((igGetContentRegionAvail().x - space.x * (f32)(columns - 1)) / (f32)columns);
     const f32 share = floorf((igGetContentRegionAvail().y - space.y * (f32)(rows - 1)) / (f32)rows), height = fmaxf(share, 10 * igGetFontSize());
@@ -126,5 +127,5 @@ void pe_refits_draw(const PeView *v) {
         igPopID();
     }
     ImPlot_PopStyleVar(1);
-    igEndChild();
+    if (own) igEndChild();
 }

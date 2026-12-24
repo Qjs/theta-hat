@@ -85,6 +85,8 @@ static void refresh(const PeView *v) {
     stale = false;
 }
 
+static f32 width_of(const char *text) { return igCalcTextSize(text, NULL, false, -1).x; }
+
 static void options(const PeView *v) {
     static const char *const names[] = {"Detect", "Comma", "Semicolon", "Tab"};
     static const char delims[] = {0, ',', ';', '\t'};
@@ -98,10 +100,11 @@ static void options(const PeView *v) {
         im.options.delim = delims[at];
         stale = true;
     }
-    igSameLine(0, 20);
+    const f32 box = igGetFrameHeight() + igGetStyle()->ItemInnerSpacing.x;
+    ui_flow(box + width_of("Decimal comma"), 20);
     if (igCheckbox("Decimal comma", &im.options.decimal_comma)) stale = true;
     igSetItemTooltip("%s", "Read 1,5 as one and a half.");
-    igSameLine(0, 20);
+    ui_flow(box + width_of("First row is data"), 20);
     if (igCheckbox("First row is data", &im.options.first_row_is_data)) stale = true;
     igSetItemTooltip("%s", "The file has no column names. Type them above each column.");
     if (!v->table->ncol) {
@@ -109,7 +112,7 @@ static void options(const PeView *v) {
         return;
     }
     if (igRadioButton_Bool("Replace the current data", !im.append) && im.append) im.append = false, stale = true;
-    igSameLine(0, 20);
+    ui_flow(box + width_of("Add to the current data"), 20);
     if (igRadioButton_Bool("Add to the current data", im.append) && !im.append) im.append = stale = true;
 }
 
@@ -187,10 +190,12 @@ bool pe_import_draw(PeSession *s) {
     ImVec2_c size = {vp->WorkSize.x * 0.75f, vp->WorkSize.y * 0.85f};
     size.x = MIN(size.x, 900);
     size.y = MIN(size.y, 680);
-    igSetNextWindowSize(size, ImGuiCond_Appearing);
-    igSetNextWindowPos((ImVec2_c){vp->WorkPos.x + vp->WorkSize.x / 2, vp->WorkPos.y + vp->WorkSize.y / 2}, ImGuiCond_Appearing,
+    const ImGuiCond when = ui_compact() ? ImGuiCond_Always : ImGuiCond_Appearing; /* a phone can be turned */
+    if (ui_compact()) size = (ImVec2_c){vp->WorkSize.x - 12, vp->WorkSize.y - 12};
+    igSetNextWindowSize(size, when);
+    igSetNextWindowPos((ImVec2_c){vp->WorkPos.x + vp->WorkSize.x / 2, vp->WorkPos.y + vp->WorkSize.y / 2}, when,
                        (ImVec2_c){0.5f, 0.5f});
-    is_open = igBeginPopupModal("Import data", NULL, ImGuiWindowFlags_NoSavedSettings);
+    is_open = igBeginPopupModal("Import data", NULL, ImGuiWindowFlags_NoSavedSettings | (ui_compact() ? ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove : 0));
     if (!is_open) return false;
     PeView v;
     pe_session_view(s, &v);

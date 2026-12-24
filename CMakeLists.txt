@@ -96,7 +96,7 @@ set(help_dir ${CMAKE_CURRENT_BINARY_DIR}/help)
 pe_embed_file(${CMAKE_CURRENT_SOURCE_DIR}/help/data-format.md pe_help_data_format ${help_dir}/data_format.c)
 pe_embed_file(${CMAKE_CURRENT_SOURCE_DIR}/help/model-language.md pe_help_model_language ${help_dir}/model_language.c)
 
-add_library(pe_session STATIC src/session.c src/report.c src/text.c src/import.c src/project.c ${example_sources} ${help_dir}/data_format.c
+add_library(pe_session STATIC src/session.c src/report.c src/text.c src/import.c src/project.c src/touch.c ${example_sources} ${help_dir}/data_format.c
     ${help_dir}/model_language.c)
 set_target_properties(pe_session PROPERTIES C_STANDARD 99)
 target_link_libraries(pe_session PUBLIC pe_core PRIVATE pe_sym)
@@ -218,6 +218,7 @@ if(PE_APP)
         src/ui/app.c
         src/ui/data_pane.c
         src/ui/editor.c
+        src/ui/fingers.c
         src/ui/help.c
         src/ui/import_preview.c
         src/ui/math.c

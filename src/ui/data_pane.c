@@ -19,6 +19,7 @@ static int mark_row = -1, mark_col = -1; /* and keep this one marked */
 void pe_data_pane_show(int row, int col) {
     show_row = mark_row = row - 1;
     show_col = mark_col = col - 1;
+    pe_app_show(PE_PANE_DATA);
 }
 
 static void save_template(PeSession *s) {
@@ -70,16 +71,17 @@ static bool empty_state(PeSession *s) {
     bool unclear = false;
     for (int i = 0; i < pe_session_nparam(s); i++) unclear = unclear || isnan(pe_session_param(s, i)->start);
     if (unclear) ui_text(UI_WARN, "This lists every name in your model. Leave out the ones you want to fit, or give them start values below.");
-    ui_text(UI_DIM, "Drop CSV files here, open them, paste cells from a spreadsheet, or type into a new table.");
+    ui_text(UI_DIM, ui_compact() ? "Open a CSV file, or type into a new table."
+                                 : "Drop CSV files here, open them, paste cells from a spreadsheet, or type into a new table.");
     if (ui_primary_button("Open data")) pe_files_open();
-    ui_same_line();
+    ui_flow_button("New table");
     if (igButton("New table", (ImVec2_c){0, 0})) changed = new_table(s);
-    ui_same_line();
+    ui_flow_button("Save template");
     if (igButton("Save template", (ImVec2_c){0, 0})) save_template(s);
     igSetItemTooltip("%s", "A CSV file with the columns your model needs. Names with a start value count as parameters, all others as columns.");
-    ui_same_line();
+    ui_flow_button("Data format");
     if (igButton("Data format", (ImVec2_c){0, 0})) pe_help_open("data-format");
-    ui_same_line();
+    ui_flow_button("Examples");
     if (igButton("Examples", (ImVec2_c){0, 0})) igOpenPopup_Str("examples", 0);
     if (igBeginPopup("examples", 0)) {
         pe_app_example_items();
@@ -113,13 +115,13 @@ static bool cell_is_bad(ColumnUse use, PeCellKind kind) {
 static bool toolbar(PeSession *s, const PeView *v) {
     bool changed = false;
     if (igButton("Open data", (ImVec2_c){0, 0})) pe_files_open();
-    ui_same_line();
+    ui_flow_button("Add row");
     if (igButton("Add row", (ImVec2_c){0, 0})) {
         const int row = pe_session_add_row(s);
         if (row >= 0) show_row = row, show_col = 0;
         changed = row >= 0;
     }
-    ui_same_line();
+    ui_flow_button("Add column");
     static char name[PE_NAME_CAP];
     static bool refused;
     if (igButton("Add column", (ImVec2_c){0, 0})) {
@@ -140,10 +142,12 @@ static bool toolbar(PeSession *s, const PeView *v) {
         if (refused) ui_text(UI_ERROR, "Use a new name of letters, digits and underscores, starting with a letter.");
         igEndPopup();
     }
-    ui_same_line();
+    ui_flow_button("Clear");
     if (igButton("Clear", (ImVec2_c){0, 0})) igOpenPopup_Str("clear", 0);
     if (igBeginPopup("clear", 0)) {
+        igPushTextWrapPos(ui_fit_width(26));
         igTextUnformatted("Remove all data from the app? Your files are not changed.", NULL);
+        igPopTextWrapPos();
         if (igButton("Remove data", (ImVec2_c){0, 0})) {
             pe_session_clear_table(s);
             changed = true;
@@ -153,12 +157,13 @@ static bool toolbar(PeSession *s, const PeView *v) {
         if (igButton("Keep it", (ImVec2_c){0, 0})) igCloseCurrentPopup();
         igEndPopup();
     }
-    ui_same_line();
+    ui_flow_button("Data format");
     if (igButton("Data format", (ImVec2_c){0, 0})) pe_help_open("data-format");
     if (!changed) {
         char line[80];
         snprintf(line, sizeof line, "%d row%s", v->table->nrow, v->table->nrow == 1 ? "" : "s");
-        ui_same_line();
+        ui_flow(igCalcTextSize(line, NULL, false, -1).x, -1);
+        igAlignTextToFramePadding();
         ui_text(UI_DIM, line);
     }
     return changed;
@@ -211,7 +216,7 @@ static bool grid(PeSession *s, const PeView *v) {
     igTableSetupColumn("", ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_NoResize, igGetFontSize() * 3, 0);
     for (int c = 0; c < t->ncol; c++) {
         use[c] = column_use(v, c);
-        igTableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, igGetFontSize() * 7, 0);
+        igTableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, igGetFontSize() * (ui_compact() ? 5.5f : 7), 0);
     }
     igTableSetupScrollFreeze(1, 1);
     igTableNextRow(ImGuiTableRowFlags_Headers, 0);
@@ -224,7 +229,7 @@ static bool grid(PeSession *s, const PeView *v) {
     }
     igPushStyleColor_Vec4(ImGuiCol_FrameBg, (ImVec4_c){0, 0, 0, 0});
     igPushStyleVar_Float(ImGuiStyleVar_FrameBorderSize, 0);
-    igPushStyleVar_Vec2(ImGuiStyleVar_FramePadding, (ImVec2_c){2, 2});
+    igPushStyleVar_Vec2(ImGuiStyleVar_FramePadding, ui_cell_padding());
     ImGuiListClipper *clip = ImGuiListClipper_ImGuiListClipper();
     ImGuiListClipper_Begin(clip, t->nrow, -1);
     if (show_row >= 0 && show_row < t->nrow) ImGuiListClipper_IncludeItemByIndex(clip, show_row);

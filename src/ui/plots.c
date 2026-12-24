@@ -4,6 +4,7 @@
 #include "plot/spread.h"
 #include "q_util.h"
 #include "report.h"
+#include "ui/fingers.h"
 #include "ui/math.h"
 #include "ui/theme.h"
 
@@ -123,7 +124,23 @@ static void plotted_equations(const PeView *v, int eq) {
 
 /* ---- choosing what to plot ----------------------------------------------------- */
 
+/* Every choice leaves the cursor behind it. Go to the next line if the next one does not fit there. */
+static void make_room(f32 width) {
+    const f32 x = igGetCursorPosX(), left = igGetCursorStartPos().x;
+    if (x > left + 1 && width > igGetContentRegionAvail().x) igNewLine();
+}
+static f32 text_width(const char *text) { return igCalcTextSize(text, NULL, false, -1).x; }
+
+static bool check(const char *label, bool *on, const char *hint) {
+    make_room(text_width(label) + igGetFrameHeight() + igGetStyle()->ItemInnerSpacing.x);
+    const bool changed = igCheckbox(label, on);
+    igSetItemTooltip("%s", hint);
+    ui_same_line();
+    return changed;
+}
+
 static bool combo(const char *label, const char *const *names, int n, int *at, f32 width) {
+    make_room(text_width(label) + igGetStyle()->ItemSpacing.x + igGetFontSize() * width);
     igAlignTextToFramePadding();
     igTextUnformatted(label, NULL);
     ui_same_line();
@@ -193,9 +210,11 @@ static void choose_level(PeSession *s, PeView *v) {
     pe_session_view(s, v);
 }
 
-static f32 plot_height(void) {
-    const f32 height = igGetContentRegionAvail().y;
-    return MAX(height, 120);
+/* The rest of the pane, or more than that where a small screen would squeeze the plot. */
+static void plot(const PeView *v, const PeChart *c) {
+    const f32 room = igGetContentRegionAvail().y, least = ui_compact() ? 230 : 120, height = MAX(room, least);
+    pe_fingers_plot(height);
+    pe_chart_draw(v, c, height, true);
 }
 
 static void too_many(const PeChartInfo *info) {
@@ -223,21 +242,13 @@ static void curves_tab(PeSession *s, PeView *v, Tab tab) {
     const bool bands = v->stats && v->stats->intervals_ok, measured = pe_equation_measured(m, eq), weighted = m->weight_column >= 0;
     if (bands) {
         choose_level(s, v);
-        igCheckbox("Confidence", &show_ci);
-        igSetItemTooltip("%s", "Pointwise confidence band: where the true curve may lie at each point, taken one at a time.");
-        if (measured) {
-            ui_same_line();
-            igCheckbox("Prediction", weighted ? &show_pi_weighted : &show_pi);
-            igSetItemTooltip("%s", weighted
-                                       ? "Pointwise prediction band: where one new measurement in the same run may fall, if its weight is 1."
-                                       : "Pointwise prediction band: where one new measurement in the same run may fall.");
-        }
+        check("Confidence", &show_ci, "Pointwise confidence band: where the true curve may lie at each point, taken one at a time.");
+        if (measured)
+            check("Prediction", weighted ? &show_pi_weighted : &show_pi,
+                  weighted ? "Pointwise prediction band: where one new measurement in the same run may fall, if its weight is 1."
+                           : "Pointwise prediction band: where one new measurement in the same run may fall.");
     }
-    if (bands && v->boot) {
-        ui_same_line();
-        igCheckbox("Bootstrap", &show_boot);
-        igSetItemTooltip("%s", "Take the bands from the refits of the bootstrap instead of the standard errors of the fit.");
-    }
+    if (bands && v->boot) check("Bootstrap", &show_boot, "Take the bands from the refits of the bootstrap instead of the standard errors of the fit.");
     end_choices();
     if (x < 0) {
         ui_text(UI_DIM, "This equation uses no input column, so there is no axis to draw it against.");
@@ -270,7 +281,7 @@ static void curves_tab(PeSession *s, PeView *v, Tab tab) {
         }
         for (int i = 0; i < v->boot_warnings->n && info.boot && !info.no_band && !working; i++) ui_text(UI_WARN, v->boot_warnings->items[i].msg);
     }
-    pe_chart_draw(v, &c, plot_height(), true);
+    plot(v, &c);
 }
 
 static void residuals_tab(const PeView *v) {
@@ -292,7 +303,7 @@ static void residuals_tab(const PeView *v) {
                     : m->objective == PE_LOGNORMAL ? "The logarithm of measured over predicted. A good model leaves no pattern."
                     : m->objective == PE_GAMMA     ? "Measured minus predicted, over predicted. A good model leaves no pattern."
                                                    : "Measured minus predicted. A good model leaves no pattern.");
-    pe_chart_draw(v, &c, plot_height(), true);
+    plot(v, &c);
 }
 
 static void sensitivity_tab(const PeView *v) {
@@ -321,7 +332,7 @@ static void sensitivity_tab(const PeView *v) {
         ui_text(UI_ERROR, "The sensitivities could not be worked out.");
         return;
     }
-    pe_chart_draw(v, &c, plot_height(), true);
+    plot(v, &c);
 }
 
 static void bootstrap_tab(PeSession *s, PeView *v) {
@@ -354,6 +365,7 @@ static void bootstrap_tab(PeSession *s, PeView *v) {
                            "Rows: the rows are independent, but errors may differ in size.\n"
                            "Whole runs: rows within a run may be related.");
     combo("Refits", amounts, 3, &amount, 5);
+    make_room(text_width("Seed") + igGetStyle()->ItemSpacing.x + igGetFontSize() * 4);
     igAlignTextToFramePadding();
     igTextUnformatted("Seed", NULL);
     ui_same_line();
@@ -362,7 +374,7 @@ static void bootstrap_tab(PeSession *s, PeView *v) {
     igSetItemTooltip("%s", "The same seed draws the same data sets again.");
     o = (PeBootOptions){(PeBootMethod)method, refits[amount], (u64)seed};
     pe_session_set_boot_options(s, &o);
-    igSameLine(0, 16);
+    ui_flow(text_width("Bootstrap") + 2 * igGetStyle()->FramePadding.x, 16);
     if (ui_primary_button("Bootstrap")) {
         if (!method && fitted) o.method = PE_BOOT_FITTED;
         pe_session_bootstrap(s, &o);
@@ -520,6 +532,20 @@ static void derivatives_tab(const PeView *v) {
 
 bool pe_plots_busy(void) { return working; }
 
+/* In the order of their names below. */
+static void one_plot(PeSession *s, PeView *v, int i) {
+    const Tab tab = (Tab)(TAB_FIT + i);
+    const char *load = tab == TAB_COMPARE ? "Load data to compare fits of it here." : "Load data to see it here.";
+    const char *match = tab == TAB_COMPARE ? "Fits are compared here once the data match the model." : "Plots appear here once the data match the model.";
+    if (tab > TAB_COMPARE + 1) derivatives_tab(v);
+    else if (tab > TAB_COMPARE) bootstrap_tab(s, v);
+    else if (!v->data) ui_text(UI_DIM, v->table->ncol ? match : load);
+    else if (tab == TAB_COMPARE) compare_tab(s, v);
+    else if (tab == TAB_RESIDUALS) residuals_tab(v);
+    else if (tab == TAB_SENSITIVITY) sensitivity_tab(v);
+    else curves_tab(s, v, tab);
+}
+
 void pe_plots_draw(PeSession *s) {
     PeView v;
     working = false;
@@ -528,27 +554,18 @@ void pe_plots_draw(PeSession *s) {
         ui_text(UI_DIM, "Plots appear here once the model is valid.");
         return;
     }
+    static const char *const names[] = {"Fit", "Equations", "Residuals", "Sensitivity", "Compare", "Bootstrap", "Derivatives"};
+    if (ui_compact()) { /* seven tabs do not fit side by side */
+        static int at;
+        igSetNextItemWidth(-1);
+        igCombo_Str_arr("##which plot", &at, names, ARRAY_LEN(names), ARRAY_LEN(names));
+        one_plot(s, &v, at);
+        return;
+    }
     if (!igBeginTabBar("tabs", 0)) return;
-    static const char *const names[] = {"Fit", "Equations", "Residuals", "Sensitivity"};
-    for (int t = TAB_FIT; t <= TAB_SENSITIVITY; t++) {
-        if (!igBeginTabItem(names[t - 1], NULL, 0)) continue;
-        if (!v.data) ui_text(UI_DIM, v.table->ncol ? "Plots appear here once the data match the model." : "Load data to see it here.");
-        else if (t == TAB_RESIDUALS) residuals_tab(&v);
-        else if (t == TAB_SENSITIVITY) sensitivity_tab(&v);
-        else curves_tab(s, &v, (Tab)t);
-        igEndTabItem();
-    }
-    if (igBeginTabItem("Compare", NULL, 0)) {
-        if (v.data) compare_tab(s, &v);
-        else ui_text(UI_DIM, v.table->ncol ? "Fits are compared here once the data match the model." : "Load data to compare fits of it here.");
-        igEndTabItem();
-    }
-    if (igBeginTabItem("Bootstrap", NULL, 0)) {
-        bootstrap_tab(s, &v);
-        igEndTabItem();
-    }
-    if (igBeginTabItem("Derivatives", NULL, 0)) {
-        derivatives_tab(&v);
+    for (int i = 0; i < ARRAY_LEN(names); i++) {
+        if (!igBeginTabItem(names[i], NULL, 0)) continue;
+        one_plot(s, &v, i);
         igEndTabItem();
     }
     igEndTabBar();

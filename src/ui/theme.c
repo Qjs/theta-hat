@@ -1,11 +1,13 @@
 #include "ui/theme.h"
 #include "q_util.h"
 
+#include <math.h>
+
 extern const u8 pe_font_body[], pe_font_title[], pe_font_mono[];
 extern const u32 pe_font_body_size, pe_font_title_size, pe_font_mono_size;
 
 ImFont *ui_font_body, *ui_font_title, *ui_font_mono;
-static bool dark_now;
+static bool dark_now, compact_now;
 
 #define RGB(hex) {(f32)((hex) >> 16 & 255) / 255.0f, (f32)((hex) >> 8 & 255) / 255.0f, (f32)((hex) & 255) / 255.0f, 1.0f}
 
@@ -96,6 +98,16 @@ static ImFont *font(const u8 *data, u32 size, bool more) {
     return f;
 }
 
+static void sizes(bool compact) {
+    ImGuiStyle *s = igGetStyle();
+    const f32 k = s->FontScaleDpi;
+    s->FramePadding = compact ? (ImVec2_c){floorf(11 * k), floorf(9 * k)} : (ImVec2_c){floorf(8 * k), floorf(5 * k)};
+    s->ItemSpacing = compact ? (ImVec2_c){floorf(8 * k), floorf(8 * k)} : (ImVec2_c){floorf(8 * k), floorf(6 * k)};
+    s->CellPadding = (ImVec2_c){floorf(6 * k), floorf(3 * k)};
+    s->TouchExtraPadding = compact ? (ImVec2_c){floorf(3 * k), floorf(3 * k)} : (ImVec2_c){0, 0};
+    s->ScrollbarSize = compact ? floorf(7 * k) : floorf(13 * k); /* a finger scrolls by swiping, so this only shows the place */
+}
+
 void ui_theme_init(f32 scale) {
     ui_font_body = font(pe_font_body, pe_font_body_size, false);
     font(pe_font_title, pe_font_title_size, true); /* the body font has no plus-minus sign */
@@ -107,14 +119,19 @@ void ui_theme_init(f32 scale) {
     s->FrameRounding = s->PopupRounding = s->TabRounding = s->GrabRounding = 4;
     s->FrameBorderSize = 1;
     s->WindowBorderSize = 0;
-    s->FramePadding = (ImVec2_c){8, 5};
-    s->ItemSpacing = (ImVec2_c){8, 6};
     s->WindowPadding = (ImVec2_c){10, 8};
-    s->CellPadding = (ImVec2_c){6, 3};
-    s->ScrollbarSize = 13;
     ImGuiStyle_ScaleAllSizes(s, scale);
     s->FontScaleDpi = scale;
+    sizes(false);
 }
+
+void ui_theme_compact(bool on) {
+    if (on == compact_now) return;
+    compact_now = on;
+    sizes(on);
+    igGetStyle()->_NextFrameFontSizeBase = on ? 16.0f : 15.0f;
+}
+bool ui_compact(void) { return compact_now; }
 
 /* ---- pieces ------------------------------------------------------------------ */
 
@@ -159,6 +176,7 @@ bool ui_escape(void) {
 
 bool ui_pane_begin(const char *title, f32 width, f32 height) {
     const bool open = igBeginChild_Str(title, (ImVec2_c){width, height}, ImGuiChildFlags_Borders, 0);
+    if (compact_now) return open; /* the tab at the bottom names it */
     igPushFont(ui_font_title, 0);
     igTextUnformatted(title, NULL);
     igPopFont();
@@ -167,3 +185,14 @@ bool ui_pane_begin(const char *title, f32 width, f32 height) {
 
 void ui_pane_end(void) { igEndChild(); }
 void ui_same_line(void) { igSameLine(0, -1); }
+
+void ui_flow(f32 width, f32 gap) {
+    const f32 right = igGetContentRegionAvail().x + igGetCursorPosX(); /* on a new line, so the whole width */
+    igSameLine(0, gap);
+    if (igGetCursorPosX() + width > right) igNewLine();
+}
+void ui_flow_button(const char *label) {
+    ui_flow(igCalcTextSize(label, NULL, true, -1).x + 2 * igGetStyle()->FramePadding.x, -1);
+}
+f32 ui_fit_width(f32 letters) { return MIN(letters * igGetFontSize(), igGetMainViewport()->WorkSize.x - 2 * igGetFontSize()); }
+ImVec2_c ui_cell_padding(void) { return compact_now ? (ImVec2_c){2, 8} : (ImVec2_c){2, 2}; }
